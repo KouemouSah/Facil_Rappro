@@ -1,0 +1,35 @@
+# ── Confidentialité : JAMAIS de données comptables/bancaires ni de secrets ──
+.env*
+!.env.example
+datas/
+data/
+**/a_traiter/
+**/traites/
+*.mcpb
+references/
+*:Zone.Identifier
+brief.md
+
+# ── Python ──
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# ── Node / front ──
+node_modules/
+
+# ── Docs ──
+site/
+
+# ── OS / IDE ──
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

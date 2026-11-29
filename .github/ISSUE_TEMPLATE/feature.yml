@@ -1,0 +1,11 @@
+name: Évolution
+description: Proposer une fonctionnalité
+labels: [type:feature]
+body:
+  - type: textarea
+    id: besoin
+    attributes: {label: Besoin métier}
+    validations: {required: true}
+  - type: textarea
+    id: critere
+    attributes: {label: Critères d'acceptation}

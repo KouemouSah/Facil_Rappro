@@ -1,0 +1,14 @@
+name: Anomalie
+description: Signaler un dysfonctionnement
+labels: [type:bug]
+body:
+  - type: textarea
+    id: desc
+    attributes: {label: Description, description: "Ne joindre AUCUNE donnée bancaire réelle."}
+    validations: {required: true}
+  - type: textarea
+    id: steps
+    attributes: {label: Étapes pour reproduire}
+  - type: input
+    id: version
+    attributes: {label: Version}
