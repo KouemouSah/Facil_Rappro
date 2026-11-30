@@ -3,7 +3,7 @@
 <span class="statut statut--valide">validé</span> · version 1.0 · novembre 2026
 
 !!! abstract "En une phrase"
-    **Facil_Rappro** est un expert-comptable du rapprochement bancaire installé sur le poste. Il lit les relevés, même scannés, pointe, explique et prépare les écritures en environ une minute, sans qu'aucune donnée ne quitte l'ordinateur.
+    **Easy Rappro** est un expert-comptable du rapprochement bancaire installé sur le poste. Il lit les relevés, même scannés, pointe, explique et prépare les écritures en environ une minute, sans qu'aucune donnée ne quitte l'ordinateur.
 
 ## Version STAR
 

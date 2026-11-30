@@ -2,7 +2,7 @@
 
 <span class="statut statut--valide">validé</span> · version 1.0 · novembre 2026
 
-Ce document modélise le processus de rapprochement bancaire **avant** (AS-IS, manuel) et **après** (TO-BE, avec Facil_Rappro). Il suit la notation BPMN 2.0, transposée en diagrammes Mermaid :
+Ce document modélise le processus de rapprochement bancaire **avant** (AS-IS, manuel) et **après** (TO-BE, avec Easy Rappro). Il suit la notation BPMN 2.0, transposée en diagrammes Mermaid :
 
 - les **couloirs** (*lanes*) sont des sous-graphes ;
 - les **événements** sont des cercles (début, fin) ;
@@ -19,7 +19,7 @@ Les règles de gestion citées (RG-xx) sont définies dans les [spécifications]
 | **Banque** | Émet le relevé du compte pour la période (PDF, souvent scanné, ou fichier CSV/OFX). |
 | **Système comptable** | Sage X3 chez le pilote. Tient le compte 52x, fournit l'extrait du grand livre, reçoit les écritures de régularisation. |
 | **Comptable** | Collecte les pièces, pointe, décide, passe les écritures, fait viser l'état. |
-| **Facil_Rappro** | *TO-BE seulement.* Lit, contrôle, pointe, classe, explique, produit et archive. |
+| **Easy Rappro** | *TO-BE seulement.* Lit, contrôle, pointe, classe, explique, produit et archive. |
 
 ## 2. AS-IS — rapprochement manuel
 
@@ -64,7 +64,7 @@ flowchart LR
 | Boucle « état équilibré ? » | Absorption silencieuse des petits écarts | Un écart inférieur à 1 XAF, hérité des décimales, n'est pas tracé. |
 | Classer les papiers | Pièces dispersées, aucune empreinte | Aucune preuve que la pièce archivée est celle qui a été pointée. |
 
-## 3. TO-BE — rapprochement avec Facil_Rappro
+## 3. TO-BE — rapprochement avec Easy Rappro
 
 ```mermaid
 flowchart LR
@@ -88,7 +88,7 @@ flowchart LR
     G3 -- "Non" --> C7["Valider"]
     C8["Faire viser l'état PDF"] --> E1(["Rapprochement clos"])
   end
-  subgraph FR["Facil_Rappro"]
+  subgraph FR["Easy Rappro"]
     direction TB
     F0(["Fichier nouveau<br/>détecté"]) --> F1["Lire : texte natif<br/>ou OCR local"]
     F1 --> F2["Réparer par la continuité<br/>du solde (RG-05)"]
@@ -142,17 +142,17 @@ flowchart LR
 | ID | Tâche | Couloir | Type BPMN | Entrées → sorties |
 |---|---|---|---|---|
 | T-1 | Déposer les fichiers | Comptable | Manuelle | Pièces → fichiers dans `RELEVES_BANQUE` / `EXTRAITS_COMPTABLES` |
-| T-2 | Lire (texte ou OCR) | Facil_Rappro | Service | Fichier → document normalisé (lignes, soldes, période, compte) |
-| T-3 | Réparer par le solde | Facil_Rappro | Service | Lignes lues → lignes confirmées, corrigées ou signalées |
-| T-4 | Apparier | Facil_Rappro | Règle métier | Documents → paires (relevé, extrait) |
-| T-5 | Reprendre l'état précédent | Facil_Rappro | Service | Dernier état validé → soldes attendus, suspens reportés |
-| T-6 | Pointer | Facil_Rappro | Règle métier | Lignes → correspondances |
-| T-7 | Classer les écarts | Facil_Rappro | Règle métier | Lignes non pointées → catégorie, compte, action |
-| T-8 | Calculer l'état, contrôler, expliquer | Facil_Rappro | Service | Session → état, contrôles C1–C11, texte |
+| T-2 | Lire (texte ou OCR) | Easy Rappro | Service | Fichier → document normalisé (lignes, soldes, période, compte) |
+| T-3 | Réparer par le solde | Easy Rappro | Service | Lignes lues → lignes confirmées, corrigées ou signalées |
+| T-4 | Apparier | Easy Rappro | Règle métier | Documents → paires (relevé, extrait) |
+| T-5 | Reprendre l'état précédent | Easy Rappro | Service | Dernier état validé → soldes attendus, suspens reportés |
+| T-6 | Pointer | Easy Rappro | Règle métier | Lignes → correspondances |
+| T-7 | Classer les écarts | Easy Rappro | Règle métier | Lignes non pointées → catégorie, compte, action |
+| T-8 | Calculer l'état, contrôler, expliquer | Easy Rappro | Service | Session → état, contrôles C1–C11, texte |
 | T-9 | Lire la synthèse | Comptable | Utilisateur | Brouillon → décision |
 | T-10 | Traiter les écarts, pointer à la main | Comptable | Utilisateur | Brouillon → brouillon ajusté (journalisé) |
 | T-11 | Valider | Comptable | Utilisateur | Brouillon → demande de validation (nom du valideur, commentaire) |
-| T-12 | Générer et archiver | Facil_Rappro | Service | Session validée → Excel, PDF, CSV, `audit.json`, sources déplacées |
+| T-12 | Générer et archiver | Easy Rappro | Service | Session validée → Excel, PDF, CSV, `audit.json`, sources déplacées |
 | T-13 | Importer le CSV d'écritures | Système comptable | Manuelle (hors application) | CSV → écritures 6318 / 6745 / 4711 contre 52x |
 | T-14 | Faire viser l'état | Comptable | Manuelle | PDF → PDF signé (Établi / Vérifié / Approuvé) |
 

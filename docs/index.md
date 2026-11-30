@@ -5,11 +5,11 @@ hide:
 ---
 
 <div class="facil-banniere" markdown>
-<span class="facil-badge">:lucide-file-check: Documentation · version 1.0.0</span>
+<span class="facil-badge">:lucide-file-check: Documentation · version 1.1.0</span>
 
-# Facil_Rappro
+# Easy Rappro
 
-<p class="facil-banniere__chapo">Le rapprochement bancaire automatisé, 100 % local. Déposez le relevé de la banque et l'extrait du compte banque de votre comptabilité. Facil_Rappro lit les fichiers, même scannés, contrôle les soldes et pointe les opérations. Il explique les écarts et prépare les écritures à passer. Vous vérifiez, vous validez, et les pièces sont classées automatiquement.</p>
+<p class="facil-banniere__chapo">Le rapprochement bancaire automatisé, 100 % local. Déposez le relevé de la banque et l'extrait du compte banque de votre comptabilité. Easy Rappro lit les fichiers, même scannés, contrôle les soldes et pointe les opérations. Il explique les écarts et prépare les écritures à passer. Vous vérifiez, vous validez, et les pièces sont classées automatiquement.</p>
 </div>
 
 <div class="facil-chiffres">
@@ -33,7 +33,7 @@ hide:
 <div class="facil-etapes">
   <div class="facil-etape"><span class="facil-etape__icone">:lucide-file-text:</span><span class="facil-etape__titre">1. Déposer</span><span class="facil-etape__texte">Le relevé bancaire et le grand livre du compte banque : PDF (même scanné), Excel, CSV ou OFX.</span><span class="facil-etape__meta">Utilisateur</span></div>
   <span class="facil-etape__fleche" aria-hidden="true">:lucide-arrow-right:</span>
-  <div class="facil-etape"><span class="facil-etape__icone">:lucide-bot:</span><span class="facil-etape__titre">Analyse automatique</span><span class="facil-etape__texte">Lecture et OCR, réparation par le solde, contrôles, pointage, classement SYSCOHADA, écritures.</span><span class="facil-etape__meta">Facil_Rappro</span></div>
+  <div class="facil-etape"><span class="facil-etape__icone">:lucide-bot:</span><span class="facil-etape__titre">Analyse automatique</span><span class="facil-etape__texte">Lecture et OCR, réparation par le solde, contrôles, pointage, classement SYSCOHADA, écritures.</span><span class="facil-etape__meta">Easy Rappro</span></div>
   <span class="facil-etape__fleche" aria-hidden="true">:lucide-arrow-right:</span>
   <div class="facil-etape"><span class="facil-etape__icone">:lucide-user-check:</span><span class="facil-etape__titre">2. Vérifier</span><span class="facil-etape__texte">Synthèse, écarts à traiter, pointage manuel si besoin.</span><span class="facil-etape__meta">Utilisateur</span></div>
   <span class="facil-etape__fleche" aria-hidden="true">:lucide-arrow-right:</span>
@@ -64,4 +64,4 @@ hide:
     - **Ce qui n'est pas mesuré est marqué *hypothèse*.** C'est le cas, en particulier, des gains de temps du business case hors cas pilote.
     - **Confidentialité.** Le dépôt est public : aucune pièce du client n'y figure. Les seuls chiffres cités sont les totaux du cas pilote, validés par l'application.
 
-<p class="muet">Éditeur : <b>FACIL — Emac SAH</b>, AI Solutions Architect. Code source : <a href="https://github.com/KouemouSah/Facil_Rappro">github.com/KouemouSah/Facil_Rappro</a>.</p>
+<p class="muet">Éditeur : <b>Studio Facil par Emac SAH</b> · © 2026 · emacsah.com · sah@emacsah.com · +33 6 99 33 12 30. Code source : <a href="https://github.com/KouemouSah/Facil_Rappro">github.com/KouemouSah/Facil_Rappro</a>.</p>

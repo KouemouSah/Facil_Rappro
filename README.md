@@ -1,6 +1,6 @@
-<p align="center"><img src="assets/branding/logo-editeur.png" alt="FACIL" width="300"></p>
+<p align="center"><img src="assets/branding/logo-editeur.png" alt="Facil" width="300"></p>
 
-<h1 align="center">Facil_Rappro</h1>
+<h1 align="center">Easy Rappro <sub>by Facil</sub></h1>
 <p align="center"><b>Le rapprochement bancaire automatisé, 100 % local.</b><br>
 Lecture des relevés (même scannés) · pointage · explication des écarts · écritures · états PDF et Excel à votre image.</p>
 
@@ -16,11 +16,22 @@ Lecture des relevés (même scannés) · pointage · explication des écarts · 
   <a href="https://github.com/KouemouSah/Facil_Rappro/releases/latest">Télécharger pour Windows</a>
 </p>
 
-## Ce que fait Facil_Rappro
+## Télécharger
+
+Version **1.1.0** — les fichiers sont dans la [page des versions](https://github.com/KouemouSah/Facil_Rappro/releases/latest), rubrique **Assets** :
+
+| Fichier | Usage |
+|---|---|
+| [**Facil_Rappro_Setup_1.1.0.exe**](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.0/Facil_Rappro_Setup_1.1.0.exe) | Installateur Windows (par utilisateur, sans droits administrateur). Inclut le guide PDF et la fiche produit. |
+| [**facil-rappro-1.1.0.mcpb**](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.0/facil-rappro-1.1.0.mcpb) | Extension Claude Desktop : ouvrir le fichier, puis taper « rapprochement ». |
+| [SHA256SUMS.txt](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.0/SHA256SUMS.txt) | Empreintes de contrôle. |
+| [Guide utilisateur (PDF)](docs/assets/documents/Easy_Rappro_Guide_utilisateur.pdf) · [Fiche produit (PDF)](docs/assets/documents/Easy_Rappro_Fiche_commerciale.pdf) | Documentation à emporter. |
+
+## Ce que fait Easy Rappro
 
 | Étape | Automatique | L'utilisateur |
 |---|---|---|
-| **Déposer** | Crée l'espace `Documents\Facil_Rappro` et ses dossiers ; détecte les nouveaux fichiers | dépose le relevé bancaire et l'extrait comptable (PDF, PDF scanné, Excel, CSV, OFX) |
+| **Déposer** | Crée l'espace `Documents\Facil_Rappro` et ses dossiers ; détecte les nouveaux fichiers | dépose le relevé bancaire et l'extrait comptable (PDF, PDF scanné, Excel, CSV, OFX, MT940, CAMT.053) |
 | **Analyser** | OCR local, reconstruction des tableaux, contrôle de chaque ligne par le solde courant, appariement banque ↔ comptabilité, pointage (1↔1, n↔1, arrondis), classement des écarts (SYSCOHADA), 11 contrôles d'expert | — |
 | **Vérifier** | Synthèse expliquée, état de rapprochement, écritures proposées | ajuste si besoin : pointer/dépointer, reclasser, compte (autocomplétion) |
 | **Valider** | PDF signable + Excel + CSV d'import, archivage dans `2_TRAITES\<compte>\<période>` avec journal d'audit et empreintes SHA-256 | un clic |
@@ -51,4 +62,4 @@ docs/               cadrage, PRD, BPMN, business case, spécifications, CI/CD, g
 ```
 
 ## Éditeur
-© 2026 **FACIL — Emac SAH**, AI Solutions Architect. Tous droits réservés — voir [LICENSE](LICENSE).
+© 2026 **Studio Facil par Emac SAH** · emacsah.com · sah@emacsah.com · +33 6 99 33 12 30. Tous droits réservés — voir [LICENSE](LICENSE).

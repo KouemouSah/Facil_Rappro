@@ -1,0 +1,8 @@
+# Surcharge du thème « facil » (documents-pro) pour Easy Rappro by Facil : seules ces clés changent.
+produit: "Easy Rappro by Facil"
+entete: "{produit}"
+mention: "Version 1.1.0"
+pied: "{nom}  |  © 2026  |  {site}  |  sah@emacsah.com  |  +33 6 99 33 12 30"
+entreprise:
+  nom: "Studio Facil par Emac SAH"
+  mail2: ""

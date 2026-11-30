@@ -211,21 +211,27 @@ Un hotfix suit le même chemin depuis `hotfix/X.Y.Z`, créé à partir de `main`
 
 Les fusions se font uniquement en *squash* et l'historique est linéaire. Après la première release, `main` et `develop` ne partagent donc plus de commit : une PR directe `develop → main` est en conflit. La procédure retenue est la suivante :
 
+Avant tout, sur `develop`, une seule commande met la version à jour partout (code, installateur, manifeste `.mcpb`, sites, liens de téléchargement du README) :
+
+```bash
+python scripts/changer_version.py X.Y.Z   # puis commit « chore: version X.Y.Z » sur develop
+```
+
 ```bash
 git fetch origin
 git checkout -b release/X.Y.Z origin/main
 git checkout origin/develop -- .        # arborescence exacte de develop
 git commit -m "release: vX.Y.Z"
 git push -u origin release/X.Y.Z        # PR release/X.Y.Z → main, checks verts, squash
-git checkout main && git pull && git tag -a vX.Y.Z -m "Facil_Rappro X.Y.Z" && git push origin vX.Y.Z
+git checkout main && git pull && git tag -a vX.Y.Z -m "Easy Rappro X.Y.Z" && git push origin vX.Y.Z
 ```
 
 Le tag déclenche `release.yml`. Ce workflow refuse un tag différent de `__version__`, puis :
 
 1. relance les tests ;
-2. construit l'aide intégrée, puis l'exécutable avec PyInstaller ;
+2. construit l'aide intégrée (`mkdocs-aide.yml` : accueil, guide utilisateur, documentation technique, vidéo et PDF), puis l'exécutable avec PyInstaller ;
 3. vérifie que l'exécutable répond (test de fumée) ;
-4. produit l'installateur Inno Setup et l'extension `.mcpb` ;
+4. produit l'installateur Inno Setup et l'extension `.mcpb`, qui embarquent tous deux le guide utilisateur et la fiche produit en PDF ;
 5. publie la release avec `SHA256SUMS.txt`.
 
 Enfin, le test de l'application installée se lance sur un poste Windows :

@@ -1,0 +1,56 @@
+# Fiche commerciale d'Easy Rappro by Facil : UNE page A4 recto, livrée avec le logiciel.
+# Rendu : UNE_PAGE=1 (sans couverture ni page de fin). Preuves chiffrées : uniquement celles du cas pilote,
+# mesurées par l'application (voir docs/index.md et docs/04-business-case.md). Aucun prix.
+type: document
+fichier: Easy_Rappro_Fiche_commerciale
+theme: theme.yaml
+options:
+  sommaire: false
+  sans_tiret_long: true
+  mots_interdits: ["à confirmer", "à compléter", "Facil_Rappro v"]
+meta:
+  kicker: "Fiche produit"
+  titre_ligne1: "Easy Rappro by Facil"
+  titre_ligne2: "Fiche produit"
+  date: "Novembre 2026"
+chapitres:
+  - rubrique: "Fiche produit"
+    numero: false
+    titre: "Votre rapprochement bancaire en une minute, sans quitter votre poste"
+    accent: "sans quitter votre poste"
+    blocs:
+      - {type: lead, texte: "Easy Rappro lit le relevé et le grand livre, même scannés, pointe, explique les écarts et prépare les écritures. Vous validez."}
+      - type: colonnes_listes
+        items:
+          - icone: shield-check
+            titre: "Fiable et confidentiel"
+            puces:
+              - "**100 % local**, aucune télémétrie"
+              - "**Scans lus par OCR**, vérifiés par le solde"
+              - "**Contrôles C1 à C11** sur soldes et périodes"
+              - "**Mises à jour automatiques** et vérifiées"
+          - icone: sparkles
+            titre: "Pensé pour le comptable"
+            puces:
+              - "**Pointage n pour 1** (remises de chèques)"
+              - "**Écritures SYSCOHADA** proposées"
+              - "**PDF, Excel et CSV** d'import"
+              - "**Extension Claude** : sans lire les données"
+      - type: kpi
+        items:
+          - {valeur: "~1 min", libelle: "d'analyse au lieu de plusieurs heures¹"}
+          - {valeur: "17 / 17", libelle: "écritures pointées automatiquement¹"}
+          - {valeur: "100 %", libelle: "des lignes OCR confirmées¹"}
+          - {valeur: "0", libelle: "donnée envoyée sur Internet²"}
+      - {type: source, texte: "¹ Cas pilote : société industrielle (zone CEMAC), relevé scanné et grand livre Sage X3, mesuré par l'application en novembre 2026. ² Par conception : traitement local."}
+      - type: texte_image
+        textes:
+          - "**1. Déposez** le relevé (PDF même scanné, Excel, CSV, OFX, MT940, CAMT.053) et le grand livre."
+          - "**2. Vérifiez** la synthèse, les contrôles et l'explication de chaque écart."
+          - "**3. Validez** : PDF, Excel et CSV produits, pièces rangées, journal d'audit."
+        image: prepa/synthese.png
+        largeur_image: 62
+        legende: "Synthèse (données fictives)."
+        apres: 4
+      - {type: cta, kicker: "Démonstration sur demande  ·  Windows 10 et 11", titre: "sah@emacsah.com  ·  +33 6 99 33 12 30", apres: 0}
+fin: false

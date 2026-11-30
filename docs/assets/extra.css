@@ -426,3 +426,8 @@ html .md-footer-meta.md-typeset .facil-pied { color: var(--facil-texte-doux); }
 .md-typeset .facil-colonne li { position: relative; display: block; margin: 0 0 .7rem; padding: 0 0 0 1.6rem; line-height: 1.5; }
 .md-typeset .facil-colonne li > .twemoji { position: absolute; left: 0; top: .2rem; color: var(--facil-texte-doux); }
 .md-typeset .facil-colonne li .twemoji svg { width: 1rem; height: 1rem; }
+/* Vidéo de démonstration (aide) */
+.md-typeset .facil-video { margin: 1.2rem auto 1.6rem; width: 100%; max-width: 960px; display: block; }
+.facil-video video { width: 100%; max-width: 960px; aspect-ratio: 16 / 9; border-radius: 12px; background: #0E3416;
+  box-shadow: 0 1px 2px rgba(16,24,16,.06), 0 8px 28px rgba(16,24,16,.12); display: block; }
+.facil-video figcaption { font-size: .78rem; opacity: .75; margin-top: .4rem; }

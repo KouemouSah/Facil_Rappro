@@ -61,12 +61,12 @@ def ouvrir_fenetre(url: str) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    ap = argparse.ArgumentParser(prog="facil-rappro", description="Facil_Rappro — rapprochement bancaire local")
+    ap = argparse.ArgumentParser(prog="facil-rappro", description="Easy Rappro by Facil — rapprochement bancaire local")
     ap.add_argument("--port", type=int, default=int(os.environ.get("FACIL_RAPPRO_PORT", PORT_PREFERE)))
     ap.add_argument("--espace", help="Dossier de l'espace de travail (défaut : Documents/Facil_Rappro)")
     ap.add_argument("--sans-fenetre", action="store_true", help="Ne pas ouvrir l'interface (serveur seul)")
     ap.add_argument("--permanent", action="store_true", help="Ne pas s'arrêter quand l'interface est fermée")
-    ap.add_argument("--version", action="version", version=f"Facil_Rappro {__version__}")
+    ap.add_argument("--version", action="version", version=f"Easy Rappro by Facil {__version__}")
     args = ap.parse_args(argv)
     if sys.stdout is None or sys.stderr is None:
         # Exécutable fenêtré (sans console) : les sorties vont dans un journal local.
@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> None:
         threading.Thread(target=surveiller, daemon=True).start()
     if not args.sans_fenetre:
         threading.Timer(1.0, ouvrir_fenetre, args=(f"http://127.0.0.1:{port}/",)).start()
-    print(f"Facil_Rappro {__version__} — http://127.0.0.1:{port}/  (espace : {espace.racine})", flush=True)
+    print(f"Easy Rappro {__version__} — http://127.0.0.1:{port}/  (espace : {espace.racine})", flush=True)
     serveur.run()
 
 

@@ -10,7 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
-from . import EDITEUR, __version__
+from . import EDITEUR, PRODUIT_COMPLET, __version__
 from .texte import fmt_date, fmt_montant
 
 VERT = "468C00"
@@ -135,7 +135,7 @@ def excel(vue: dict, entreprise: dict, chemin: Path) -> Path:
         ws.merge_cells(start_row=ligne + k, start_column=1, end_row=ligne + k, end_column=6)
         ws.row_dimensions[ligne + k].height = 32
     ligne += len(vue["explication"]) + 2
-    ws.cell(ligne, 1, f"Généré par Facil_Rappro {__version__} — {EDITEUR['nom']} · {EDITEUR['auteur']} — "
+    ws.cell(ligne, 1, f"Généré par {PRODUIT_COMPLET} {__version__} — {EDITEUR['copyright']} — "
                       f"{datetime.now():%d/%m/%Y %H:%M}").font = Font(color=GRIS, size=8, italic=True)
 
     # 2. Écritures à passer
@@ -202,7 +202,7 @@ def excel(vue: dict, entreprise: dict, chemin: Path) -> Path:
     tableau(ws, ligne, ["Quand", "Action", "Détails"],
             [[j["quand"], j["action"], ", ".join(f"{k}={v}" for k, v in j.items() if k not in ("quand", "action"))]
              for j in s["journal"]], set(), [20, 30, 90])
-    wb.properties.creator = f"Facil_Rappro {__version__} — {EDITEUR['nom']}"
+    wb.properties.creator = f"{PRODUIT_COMPLET} {__version__} — {EDITEUR['mention']}"
     wb.properties.title = "État de rapprochement bancaire"
     chemin.parent.mkdir(parents=True, exist_ok=True)
     wb.save(chemin)
@@ -229,9 +229,9 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
     from reportlab.platypus import (
+        CondPageBreak,
         Image,
         KeepTogether,
-        PageBreak,
         Paragraph,
         SimpleDocTemplate,
         Spacer,
@@ -270,7 +270,7 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
         if logo_editeur and logo_editeur.exists():
             canvas.drawImage(str(logo_editeur), 15 * mm, 6.5 * mm, width=16 * mm, height=6 * mm,
                              preserveAspectRatio=True, mask="auto")
-        canvas.drawString(33 * mm, 9 * mm, f"Généré par Facil_Rappro {__version__} — {EDITEUR['nom']} · {EDITEUR['auteur']} "
+        canvas.drawString(33 * mm, 9 * mm, f"Généré par {PRODUIT_COMPLET} {__version__} — {EDITEUR['copyright']} "
                                            f"— {datetime.now():%d/%m/%Y %H:%M}")
         canvas.drawRightString(w - 15 * mm, 9 * mm, f"Page {doc.page}")
         canvas.restoreState()
@@ -309,7 +309,8 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
     elements += [Spacer(1, 6 * mm), Paragraph("État de rapprochement bancaire", h1)]
     compte = s["compte"]
     elements.append(Paragraph(
-        f"Compte <b>{compte.get('intitule') or s['banque']['numero_compte']}</b>"
+        f"{'' if (compte.get('intitule') or '').lower().startswith('compte') else 'Compte '}"
+        f"<b>{compte.get('intitule') or s['banque']['numero_compte']}</b>"
         f"{' n° ' + s['banque']['numero_compte'] if s['banque']['numero_compte'] and s['banque']['numero_compte'] not in (compte.get('intitule') or '') else ''}"
         f" — compte comptable <b>{compte.get('compte_comptable') or s['compta']['numero_compte']}</b> — période du "
         f"<b>{fmt_date(_d(s['debut']))}</b> au <b>{fmt_date(_d(s['fin']))}</b> — devise {devise}", corps))
@@ -374,7 +375,8 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
     elements += [Spacer(1, 5 * mm), KeepTogether([Paragraph("Validation", h2), sign])]
 
     # Annexes
-    elements += [PageBreak(), Paragraph("Annexe 1 — Contrôles réalisés", h2)]
+    # Saut de page seulement si la place manque : la page 2 n'est plus laissée presque vide.
+    elements += [CondPageBreak(70 * mm), Paragraph("Annexe 1 — Contrôles réalisés", h2)]
     couleurs_statut = {"ok": "#326E00", "alerte": "#B54708", "erreur": "#B42318", "info": "#5E645A"}
     data = [["Code", "Contrôle", "Résultat", "Détail"]]
     for c in vue["controles"]:
@@ -394,13 +396,13 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
             data.append([fmt_date(_d(b["date"])) if b else "", Paragraph(b["libelle"] if b else "", cell),
                          fmt_date(_d(c["date"])) if c else "",
                          Paragraph((c["libelle"] + (f" · {c['piece']}" if c.get("piece") else "")) if c else "", cell),
-                         f(abs(Decimal(str((b or c)["flux"])))), pt["mode"] if k == 0 else ""])
-    elements.append(table(data, [20 * mm, 52 * mm, 20 * mm, 52 * mm, 22 * mm, 14 * mm],
+                         f(abs(Decimal(str((b or c)["flux"])))), Paragraph(pt["mode"], cell) if k == 0 else ""])
+    elements.append(table(data, [18 * mm, 49 * mm, 18 * mm, 49 * mm, 24 * mm, 22 * mm],
                           styles_sup=[("ALIGN", (4, 0), (4, -1), "RIGHT")]))
 
     doc = SimpleDocTemplate(str(chemin), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=17 * mm,
                             bottomMargin=19 * mm, title="État de rapprochement bancaire",
-                            author=entreprise.get("nom") or "", creator=f"Facil_Rappro {__version__} — FACIL")
+                            author=entreprise.get("nom") or "", creator=f"{PRODUIT_COMPLET} {__version__} — {EDITEUR['mention']}")
     chemin.parent.mkdir(parents=True, exist_ok=True)
     doc.build(elements, onFirstPage=pied, onLaterPages=pied)
     return chemin

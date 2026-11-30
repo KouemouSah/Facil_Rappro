@@ -25,7 +25,7 @@ Le cas pilote (un compte, un trimestre, 29 opérations bancaires et 17 écriture
 
 ## 2. Vision et proposition de valeur
 
-> Facil_Rappro se comporte comme un **expert-comptable spécialiste du rapprochement**, installé sur le poste du comptable, qui ne transmet aucune donnée. Il lit les pièces telles qu'elles arrivent, scans compris. Il fait le travail répétitif et explique ses conclusions. Le comptable garde la décision : il vérifie et valide.
+> Easy Rappro se comporte comme un **expert-comptable spécialiste du rapprochement**, installé sur le poste du comptable, qui ne transmet aucune donnée. Il lit les pièces telles qu'elles arrivent, scans compris. Il fait le travail répétitif et explique ses conclusions. Le comptable garde la décision : il vérifie et valide.
 
 | Pour le comptable | Pour le responsable financier / l'auditeur |
 |---|---|
