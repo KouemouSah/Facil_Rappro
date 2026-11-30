@@ -24,6 +24,7 @@ async function api(methode, url, corps, brut) {
   const opts = { method: methode, headers: {} };
   if (corps instanceof FormData) opts.body = corps;
   else if (corps !== undefined) { opts.body = JSON.stringify(corps); opts.headers["Content-Type"] = "application/json"; }
+  if (!/^\/api\//.test(url)) throw new Error("Requête refusée"); // l'interface n'appelle que sa propre API locale
   const r = await fetch(url, opts);
   if (!r.ok) {
     let msg = r.statusText;

@@ -119,7 +119,7 @@ def dates_dans(s: str) -> list[date]:
         try:
             out.append(date(_annee(m[3]), int(m[2]), int(m[1])))
         except ValueError:
-            pass
+            continue  # date impossible (ex. 31/02) : ignorée
     return out
 
 

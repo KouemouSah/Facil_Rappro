@@ -315,7 +315,9 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     @app.get("/api/sessions/{sid}/apercu.pdf")
     def apercu(sid: str):
         s, _ = charger(sid)
-        sortie = Path(tempfile.gettempdir()) / f"facil_rappro_apercu_{sid}.pdf"
+        fd, nom = tempfile.mkstemp(prefix="facil_rappro_apercu_", suffix=".pdf")
+        os.close(fd)
+        sortie = Path(nom)
         rapports.pdf(vue(s), esp.stockage.entreprise(), sortie, chemin_ressource("facil_rappro/web/assets/logo-facil.png"))
         return FileResponse(sortie, media_type="application/pdf", filename=f"Apercu_{rapports.nom_fichier(vue(s))}.pdf",
                             content_disposition_type="inline")

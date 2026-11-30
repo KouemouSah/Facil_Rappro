@@ -156,7 +156,10 @@ class Espace:
     def dossier_traite(self, compte_libelle: str, debut, fin) -> Path:
         propre = re.sub(r"[^\w\-]+", "_", compte_libelle).strip("_") or "Compte"
         periode = f"{debut:%Y-%m-%d}_{fin:%Y-%m-%d}" if debut and fin else "periode"
-        d = self.racine / TRAITES / propre / periode
+        base = os.path.realpath(self.racine / TRAITES)
+        d = Path(os.path.realpath(os.path.join(base, propre, periode)))
+        if not str(d).startswith(base + os.sep):  # défense en profondeur (anti-traversée)
+            raise ValueError("Dossier de rapprochement hors de l'espace de travail")
         (d / "sources").mkdir(parents=True, exist_ok=True)
         return d
 

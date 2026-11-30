@@ -75,8 +75,8 @@ def excel(vue: dict, entreprise: dict, chemin: Path) -> Path:
                 img.height, img.width = 48, int(img.width * ratio)
                 ws.add_image(img, "A1")
                 ligne = 4
-            except Exception:
-                pass
+            except Exception:  # logo illisible : le rapport est produit sans logo
+                ligne = 1
         ws.cell(ligne, 1, entreprise.get("nom") or "Entreprise").font = Font(bold=True, size=12)
         adresse = " · ".join(x for x in (entreprise.get("adresse"), entreprise.get("ville"), entreprise.get("pays")) if x)
         if adresse:
