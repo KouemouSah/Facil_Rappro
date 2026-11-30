@@ -23,7 +23,7 @@ $dossierApp = Join-Path $env:LOCALAPPDATA "Programs\Facil_Rappro"
 $espace = Join-Path $env:TEMP "Facil_Rappro_E2E"
 
 Write-Host "1/4 Installation silencieuse de $Installateur"
-$p = Start-Process -FilePath $Installateur -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$dossierApp`"", "/TASKS=" -PassThru -Wait
+$p = Start-Process -FilePath $Installateur -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/CURRENTUSER", "/LOG=`"$env:TEMP\Facil_Rappro_install.log`"", "/DIR=`"$dossierApp`"", "/TASKS=" -PassThru -Wait
 if ($p.ExitCode -ne 0) { throw "Installation en échec (code $($p.ExitCode))" }
 $exe = Join-Path $dossierApp "Facil_Rappro.exe"
 if (-not (Test-Path $exe)) { throw "Exécutable introuvable : $exe" }

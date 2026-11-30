@@ -2,7 +2,7 @@
 ; Le nom technique (Facil_Rappro : exécutable, dossiers, AppId) ne change pas : les mises à jour restent en place.
 ; Compilation : ISCC.exe /DVersion=1.0.0 packaging\installateur.iss   (après PyInstaller)
 #ifndef Version
-  #define Version "1.1.0"
+  #define Version "1.1.1"
 #endif
 #define Nom "Easy Rappro"
 #define NomComplet "Easy Rappro by Facil"
@@ -80,3 +80,17 @@ Filename: "{app}\Facil_Rappro.exe"; Description: "Lancer {#Nom}"; Flags: nowait 
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/C taskkill /IM Facil_Rappro.exe /F"; Flags: runhidden; RunOnceId: "ArretApp"
+
+[Code]
+// L'application tourne en arrière-plan (serveur local sans fenêtre propre) : le gestionnaire de redémarrage
+// de Windows ne sait pas la fermer et l'installation silencieuse (mise à jour automatique) était abandonnée.
+// On l'arrête donc explicitement avant de copier les fichiers.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /IM Facil_Rappro.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /IM Facil_Rappro_MCP.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(800);
+  Result := '';
+end;
