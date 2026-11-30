@@ -46,7 +46,6 @@ Name: "bureau"; Description: "Créer un raccourci sur le Bureau"; GroupDescripti
 
 [Files]
 Source: "..\dist\Facil_Rappro\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\dist\Facil_Rappro_MCP\*"; DestDir: "{app}\mcp"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#Nom}"; Filename: "{app}\Facil_Rappro.exe"; Comment: "Rapprochement bancaire automatisé"
