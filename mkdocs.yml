@@ -1,14 +1,14 @@
 # Site de documentation de Facil_Rappro — MkDocs Material, charte FACIL (modèle doc-projet).
 # Construire : mkdocs build --strict   ·   Prévisualiser : mkdocs serve
 # Publication : GitHub Pages, sous /documentation/ (workflow pages.yml), à côté de la démo (/demo/).
-site_name: "Facil_Rappro — Documentation"
+site_name: "Easy Rappro by Facil — Documentation"
 site_description: "Rapprochement bancaire automatisé, 100 % local — documentation projet, utilisateur et technique"
-site_author: "FACIL — Emac SAH"
+site_author: "Studio Facil par Emac SAH"
 site_url: "https://kouemousah.github.io/Facil_Rappro/documentation/"
 repo_url: "https://github.com/KouemouSah/Facil_Rappro"
 repo_name: "KouemouSah/Facil_Rappro"
 edit_uri: ""
-copyright: "© FACIL — Emac SAH"
+copyright: "© 2026 Studio Facil par Emac SAH · emacsah.com · sah@emacsah.com"
 docs_dir: docs
 site_dir: site
 use_directory_urls: false
@@ -16,6 +16,10 @@ use_directory_urls: false
 # Le thème et les hooks vivent sous docs/overrides : ils ne sont pas des pages du site.
 exclude_docs: |
   overrides/
+
+# Page d'accueil de l'aide intégrée à l'application (mkdocs-aide.yml) : publiée, hors menu.
+not_in_nav: |
+  /aide.md
 
 hooks:
   - docs/overrides/hooks.py
@@ -66,10 +70,10 @@ plugins:
 
 extra:
   generator: false
-  produit: "Facil_Rappro"
+  produit: "Easy Rappro by Facil"
   sous_titre: "Rapprochement bancaire"
-  editeur: "FACIL — Emac SAH"
-  version_doc: "1.0.0"
+  editeur: "Studio Facil par Emac SAH"
+  version_doc: "1.1.0"
   construite_le: "novembre 2026"
   annee_construction: "2026"
   confidentiel: false

@@ -15,10 +15,10 @@
 | | |
 |---|---|
 | **Problème** | Rapprochement bancaire manuel : plusieurs heures par compte et par période, risque d'erreur, faible traçabilité. |
-| **Solution** | Facil_Rappro : application locale qui lit, pointe, explique et produit les états ; le comptable vérifie et valide. |
+| **Solution** | Easy Rappro : application locale qui lit, pointe, explique et produit les états ; le comptable vérifie et valide. |
 | **Gain principal** | Le temps de traitement passe d'environ 3 h (*H-2*) à environ 15 min (*H-3*) par compte et par période. |
 | **Gain secondaire** | Contrôles systématiques, piste d'audit, standardisation, et aucune exposition des données bancaires à un service en ligne. |
-| **Recommandation** | **Option D : déployer Facil_Rappro v1**, puis l'extension Claude v2 si le client utilise Claude (voir § 7). |
+| **Recommandation** | **Option D : déployer Easy Rappro v1**, puis l'extension Claude v2 si le client utilise Claude (voir § 7). |
 
 ## 2. Situation actuelle (coût du statu quo)
 
@@ -28,7 +28,7 @@
 |---|---|---|---|
 | H-1 | Nombre de rapprochements par an | 6 comptes × 12 mois = **72** | Taille d'entreprise du pilote ; à confirmer |
 | H-2 | Temps manuel par rapprochement (collecte, pointage, état, écritures, classement) | **3 h** | « Plusieurs heures » constatées sur le pilote (46 lignes, un trimestre). Un mois compte moins de lignes qu'un trimestre, mais la collecte et la mise en forme sont incompressibles. |
-| H-3 | Temps avec Facil_Rappro (dépôt, revue, traitement des exceptions, validation, import du CSV) | **15 min** | ~1 min d'analyse mesurée, plus une revue prudente de 10 à 15 min. L'objectif O1 du cadrage est inférieur à 10 min. |
+| H-3 | Temps avec Easy Rappro (dépôt, revue, traitement des exceptions, validation, import du CSV) | **15 min** | ~1 min d'analyse mesurée, plus une revue prudente de 10 à 15 min. L'objectif O1 du cadrage est inférieur à 10 min. |
 | H-4 | Coût horaire chargé d'un comptable | **8 000 XAF/h** | Ordre de grandeur régional, à remplacer par la valeur RH réelle |
 | H-5 | Coût d'une erreur non détectée (régularisation tardive, temps d'audit, pénalité) | **non chiffré** | Gain qualitatif, non intégré au ROI |
 
@@ -52,7 +52,7 @@
 
 | Poste | Estimation |
 |---|---|
-| Licence ou contrat de service Facil_Rappro | *H-9* : **600 000 XAF/an** (hypothèse de prix, à fixer commercialement) |
+| Licence ou contrat de service Easy Rappro | *H-9* : **600 000 XAF/an** (hypothèse de prix, à fixer commercialement) |
 | Installation (installateur Windows, sans serveur) | 0,5 h par poste |
 | Prise en main | 1 h (objectif O5 : sans formation formelle) |
 | Infrastructure (serveur, base de données, cloud) | **0** : tout est local |
@@ -113,11 +113,11 @@ Calcul : N × (temps manuel − 0,25 h) × 8 000 − 600 000.
 | **B. Tableur amélioré** | Modèle Excel avec formules et macros de pointage | Faible | Familier | Ne lit pas les PDF scannés ; macros fragiles et peu auditables ; ressaisie toujours nécessaire | Rejetée |
 | **C1. Module de rapprochement de l'ERP** | Paramétrer le rapprochement bancaire natif du logiciel comptable | Paramétrage et intégration, souvent par un intégrateur | Intégré au grand livre | Exige des relevés électroniques normalisés (fichiers bancaires structurés), pas des PDF scannés ; projet d'intégration ; dépend de la banque | Possible à terme, pas à court terme |
 | **C2. Service en ligne (SaaS) de rapprochement** | Plateforme cloud avec connecteurs bancaires | Abonnement par entité ou par compte | Fonctionnel riche | Données bancaires envoyées chez un tiers, ce que le client refuse ; connecteurs rares pour les banques de la zone | Rejetée (confidentialité) |
-| **D. Facil_Rappro** | Application locale, OCR local, validation humaine | Licence *H-9* | Lit les pièces telles qu'elles arrivent ; 100 % local ; états et audit standardisés ; mises à jour automatiques | Mono-poste ; dépend de la qualité des scans ; éditeur de petite taille | **Recommandée** |
+| **D. Easy Rappro** | Application locale, OCR local, validation humaine | Licence *H-9* | Lit les pièces telles qu'elles arrivent ; 100 % local ; états et audit standardisés ; mises à jour automatiques | Mono-poste ; dépend de la qualité des scans ; éditeur de petite taille | **Recommandée** |
 
 ## 8. Recommandation
 
-1. **Déployer Facil_Rappro v1** sur le poste du comptable pilote, sur deux cycles de clôture successifs, afin de valider le report automatique des suspens d'une période à l'autre.
+1. **Déployer Easy Rappro v1** sur le poste du comptable pilote, sur deux cycles de clôture successifs, afin de valider le report automatique des suspens d'une période à l'autre.
 2. **Mesurer** à chaque cycle : temps réel passé, taux de pointage automatique, nombre de lignes signalées à l'OCR. Remplacer *H-1* à *H-4* par ces valeurs et recalculer la section 4.
 3. **Signer l'installateur** (certificat de signature de code) avant toute diffusion au-delà du pilote (R-5, R-6).
 4. **Lancer la v2 (extension Claude)** seulement si le client utilise Claude Desktop. La v2 n'apporte pas de gain de temps supplémentaire significatif. Elle apporte une supervision par l'agent et un lancement en langage naturel.

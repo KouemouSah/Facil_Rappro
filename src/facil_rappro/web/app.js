@@ -57,8 +57,30 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerModa
 
 function ouvrirChemin(chemin) {
   if (DEMO) return toast("Démo : ouverture simulée.");
-  return action(() => api("POST", "/api/ouvrir", { chemin }));
+  return action(() => api("POST", "/api/ouvrir", { chemin }), "Dossier ouvert dans l'Explorateur");
 }
+/* Liens externes : toujours dans le navigateur par défaut, jamais dans la fenêtre de l'application
+   (GitHub refuse d'y être affiché et la fenêtre n'a pas de bouton « Retour »). */
+function ouvrirLien(url) {
+  if (DEMO) { window.open(url, "_blank", "noopener"); return; }
+  action(() => api("POST", "/api/ouvrir-lien", { url }));
+}
+function brancherLiensExternes(doc) {
+  doc.addEventListener("click", (e) => {
+    const a = e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || (a.getAttribute("href") || "").startsWith("#")) return;
+    let u;
+    try { u = new URL(a.getAttribute("href"), doc.baseURI); } catch (_) { return; }
+    if (u.protocol === "tel:" || u.protocol === "javascript:") return;
+    if (u.origin === location.origin) {
+      if (/\.pdf$/i.test(u.pathname)) { e.preventDefault(); window.open(u.href, "_blank"); }
+      return;
+    }
+    e.preventDefault();
+    ouvrirLien(u.href);
+  }, true);
+}
+brancherLiensExternes(document);
 function lienFichier(chemin, libelle) {
   return `<a class="btn btn-petit" href="/api/telecharger?chemin=${encodeURIComponent(chemin)}" target="_blank" rel="noopener">${esc(libelle)}</a>`;
 }
@@ -76,6 +98,7 @@ $("#bouton-theme").addEventListener("click", () => {
 
 /* ── Navigation ──────────────────────────────────────────────────────────── */
 function route() {
+  fermerModale(); // une modale ne survit pas à un changement de vue
   const [vue, id] = (location.hash.slice(1) || "accueil").split("/");
   $$(".nav-lien").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
   clearInterval(S.sondage);
@@ -116,7 +139,7 @@ async function vueAccueil() {
     const fs = parDossier(cote);
     return `<section class="depot" data-cote="${cote}" aria-label="${esc(titre)}">
       <div class="depot-tete"><div class="depot-titre">${ico} ${esc(titre)} <span class="badge">${fs.length}</span></div>
-        <div class="ligne"><label class="btn btn-petit">+ Ajouter<input type="file" multiple hidden data-depot="${cote}" accept=".pdf,.csv,.xlsx,.xlsm,.ofx,.txt"></label>
+        <div class="ligne"><label class="btn btn-petit">+ Ajouter<input type="file" multiple hidden data-depot="${cote}" accept=".pdf,.csv,.xlsx,.xlsm,.ofx,.txt,.sta,.mt940,.940,.xml"></label>
         <button class="btn btn-petit" data-ouvrir="${esc(chemin)}" type="button">Ouvrir le dossier</button></div></div>
       ${fs.length ? fs.map((f) => `<div class="fichier"><span class="badge">${esc(f.nom.split(".").pop().toUpperCase())}</span><div>
           <div class="fichier-nom" title="${esc(f.nom)}">${esc(f.nom)}</div>
@@ -131,7 +154,7 @@ async function vueAccueil() {
     ${DEMO ? `<div class="demo-bandeau">Démonstration en ligne sur données fictives — l'application réelle s'installe sur votre poste et ne transmet aucune donnée.</div>` : ""}
     <div class="hero">
       <div><h1>Rapprochement bancaire automatique</h1>
-        <p>Déposez le relevé de la banque et l'extrait du compte banque de votre comptabilité : Facil_Rappro lit, contrôle, pointe, explique les écarts et prépare les écritures. Vous vérifiez, vous validez.</p>
+        <p>Déposez le relevé de la banque et l'extrait du compte banque de votre comptabilité : Easy Rappro lit, contrôle, pointe, explique les écarts et prépare les écritures. Vous vérifiez, vous validez.</p>
         <div class="etapes"><span><b>1</b>Déposer</span><span><b>2</b>Vérifier</span><span><b>3</b>Valider</span></div></div>
       <div>
         <button class="btn btn-principal btn-grand" id="lancer" type="button" ${enCours || !info.fichiers.length ? "disabled" : ""}>
@@ -499,7 +522,7 @@ function dialogueValidation() {
   const v = S.vue, e = v.etat;
   const erreurs = v.controles.filter((c) => c.statut === "erreur");
   modale(`<h2 id="modale-titre">Valider le rapprochement</h2>
-    <p class="muet">Facil_Rappro va générer l'état de rapprochement (PDF), le classeur de travail (Excel) et le fichier d'écritures (CSV), puis ranger les pièces sources dans le dossier des rapprochements traités.</p>
+    <p class="muet">Easy Rappro va générer l'état de rapprochement (PDF), le classeur de travail (Excel) et le fichier d'écritures (CSV), puis ranger les pièces sources dans le dossier des rapprochements traités.</p>
     ${erreurs.length ? `<div class="statut-bandeau erreur">${erreurs.length} contrôle(s) en anomalie : ${erreurs.map((c) => esc(c.titre)).join(", ")}.</div>` : ""}
     <div class="grille mt">
       <div class="champ"><label for="v-user">Validé par</label><input id="v-user" type="text" value="${esc(v.entreprise.utilisateur || "")}" placeholder="Nom et fonction"></div>
@@ -580,9 +603,15 @@ async function vueParametres() {
       ${ch("t-comb", "Lignes max. par combinaison", par.taille_max_combinaison, "number", 'min="1" max="6"')}
       ${ch("t-anc", "Suspens ancien après (jours)", par.jours_suspens_ancien, "number", 'min="1"')}
       <div><button class="btn btn-principal" type="submit">Enregistrer</button></div></form></section>
-    <section class="carte mt"><h2>À propos et mises à jour</h2><div class="ligne"><img src="assets/logo-facil.png" alt="FACIL" style="height:40px">
-      <div><b>Facil_Rappro</b> <span id="ver-ap"></span><div class="muet petit">Éditeur : FACIL — Emac SAH · Traitement 100 % local, aucune télémétrie.</div></div>
-      <button class="btn" id="verif-maj" type="button">Rechercher une mise à jour</button><span id="etat-maj" class="muet petit"></span></div></section>`;
+    <section class="carte mt a-propos"><h2>À propos et mises à jour</h2>
+      <div class="a-propos-corps">
+        <img src="assets/logo-facil.png" alt="Facil" class="a-propos-logo"><span class="a-propos-sep" aria-hidden="true">|</span>
+        <div class="a-propos-texte"><div class="a-propos-nom">Easy Rappro <span class="a-propos-by">by Facil</span> <span id="ver-ap" class="muet"></span></div>
+          <div class="muet petit">Éditeur : Studio Facil par Emac SAH · © 2026 · <a href="https://emacsah.com" data-externe>emacsah.com</a> ·
+            <a href="mailto:sah@emacsah.com" data-externe>sah@emacsah.com</a> · <a href="tel:+33699331230">+33 6 99 33 12 30</a></div>
+          <div class="muet petit">Traitement 100 % local, aucune télémétrie.</div></div>
+      </div>
+      <div class="a-propos-actions"><span id="etat-maj" class="muet petit"></span><button class="btn" id="verif-maj" type="button">Rechercher une mise à jour</button></div></section>`;
 
   $("#ver-ap").textContent = $("#version").textContent;
   $("#f-ent").addEventListener("submit", async (ev) => {
@@ -636,10 +665,14 @@ async function vueParametres() {
 
 /* ── Aide ────────────────────────────────────────────────────────────────── */
 async function vueAide() {
+  // Aide intégrée : accès rapides, processus, vidéo, guide utilisateur et documentation technique.
+  const src = DEMO ? "../documentation/aide.html" : "/aide/aide.html";
   let docExiste = false;
-  try { docExiste = (await fetch(DEMO ? "../documentation/index.html" : "/aide/index.html", { method: "HEAD" })).ok; } catch (_) { /* hors ligne */ }
+  try { docExiste = (await fetch(src, { method: "HEAD" })).ok; } catch (_) { /* hors ligne */ }
   if (docExiste) {
-    $("#vue").innerHTML = `<iframe class="aide" src="${DEMO ? "../documentation/index.html" : "/aide/index.html"}" title="Documentation utilisateur"></iframe>`;
+    $("#vue").innerHTML = `<iframe class="aide" src="${src}" title="Aide d'Easy Rappro"></iframe>`;
+    const cadre = $("#vue iframe");
+    cadre.addEventListener("load", () => { try { brancherLiensExternes(cadre.contentDocument); } catch (_) { /* autre origine */ } });
     return;
   }
   $("#vue").innerHTML = `<h1>Aide</h1><div class="grille g3 mt">

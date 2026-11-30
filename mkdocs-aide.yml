@@ -1,0 +1,45 @@
+# Aide intégrée à l'application : un sous-ensemble du site, pour l'utilisateur final.
+# Accueil (accès rapides, processus en trois actions, vidéo, documents PDF), guide utilisateur, documentation technique.
+# Les documents projet (cadrage, PRD, BPMN, business case, CI/CD…) n'y figurent pas : un lien vers eux
+# pointe vers le site public et s'ouvre dans le navigateur.
+#   mkdocs build --strict -f mkdocs-aide.yml      →  aide/  (embarqué par PyInstaller)
+INHERIT: mkdocs.yml
+site_name: "Easy Rappro by Facil — Aide"
+site_url: ""
+site_dir: aide
+repo_url: ""
+repo_name: ""
+
+exclude_docs: |
+  overrides/
+  /index.md
+  /0[0-8]-*.md
+  /1[12]-*.md
+
+not_in_nav: ""
+
+hooks:
+  - docs/overrides/hooks.py
+  - docs/overrides/hooks_aide.py
+
+extra:
+  generator: false
+  produit: "Easy Rappro by Facil"
+  sous_titre: "Aide"
+  editeur: "Studio Facil par Emac SAH"
+  version_doc: "1.1.0"
+  construite_le: "novembre 2026"
+  annee_construction: "2026"
+  confidentiel: false
+  liens_pied:
+    - titre: Accueil de l'aide
+      page: aide.html
+    - titre: Guide utilisateur
+      page: 09-guide-utilisateur.html
+    - titre: Documentation technique
+      page: 10-documentation-technique.html
+
+nav:
+  - Accueil: aide.md
+  - Guide utilisateur: 09-guide-utilisateur.md
+  - Documentation technique: 10-documentation-technique.md

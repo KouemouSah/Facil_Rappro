@@ -42,16 +42,22 @@ class Mot:
 COLONNES: list[tuple[str, re.Pattern]] = [
     ("solde_debit", re.compile(r"^soldedebit")),
     ("solde_credit", re.compile(r"^soldecredit")),
-    ("date_valeur", re.compile(r"^(val|valeur|datevaleur|dateval)$")),
-    ("date", re.compile(r"^(date|dateop|dateoperation|datecompta|datecomptable|dateope)$")),
+    ("date_valeur", re.compile(r"^(val|valeur|datevaleur|datedevaleur|dateval|dtvaleur|valuedate|valdate|valuedt)$")),
+    ("date", re.compile(r"^(date|dateop|dateoperation|datedoperation|datecompta|datecomptable|dateope|dateecriture|"
+                         r"datedecomptabilisation|transactiondate|bookingdate|bookdate|postingdate|postdate|txndate)$")),
     ("piece", re.compile(r"^(type|piece|numero|n[o°]?piece|typenumerodepiece|typenumero|numerodepiece|journal)")),
-    ("reference", re.compile(r"^(ref|reference|references)$")),
+    ("reference", re.compile(r"^(ref|reference|references|refoperation|referenceoperation|transactionreference|"
+                              r"refno|referenceno|chequeno|chequenumber|checkno)$")),
     ("lettrage", re.compile(r"^(lettre|lettrage|let)$")),
-    ("libelle", re.compile(r"^(libelle|libelleoperation|libelles|designation|description|operation|operations|intitule|detail)")),
-    ("debit", re.compile(r"^(debit|debits|retrait|retraits|sortie|sorties)$")),
-    ("credit", re.compile(r"^(credit|credits|versement|versements|entree|entrees)$")),
-    ("solde", re.compile(r"^(solde|soldes|balance)$")),
-    ("montant", re.compile(r"^(montant|amount)$")),
+    ("libelle", re.compile(r"^(libelle|libelleoperation|libelles|designation|description|operation|operations|intitule|detail|"
+                            r"narrative|narration|particulars|transactiondetails|memo|label|wording|motif|objet|"
+                            r"naturedeloperation|communication)")),
+    ("debit", re.compile(r"^(debit|debits|retrait|retraits|sortie|sorties|montantdebit|debitamount|withdrawal|"
+                          r"withdrawals|paidout|moneyout|dr)$")),
+    ("credit", re.compile(r"^(credit|credits|versement|versements|entree|entrees|montantcredit|creditamount|deposit|"
+                           r"deposits|paidin|moneyin|cr)$")),
+    ("solde", re.compile(r"^(solde|soldes|balance|soldeprogressif|soldecourant|runningbalance|ledgerbalance)$")),
+    ("montant", re.compile(r"^(montant|amount|montantoperation|transactionamount|amt)$")),
 ]
 NUMERIQUES = {"debit", "credit", "solde", "solde_debit", "solde_credit", "montant"}
 TEXTES = {"libelle", "reference", "piece", "lettrage"}
@@ -187,8 +193,11 @@ RE_PERIODE = re.compile(
     r"(?:du|de|periode|from)\s*:?\s*(\d{1,2}[/.]\d{1,2}[/.]\d{2,4}).{0,40}?(?:au|a|à|to)\s*:?\s*(\d{1,2}[/.]\d{1,2}[/.]\d{2,4})",
     re.I | re.S,
 )
-DEVISES = {"xaf": "XAF", "cfa": "XAF", "fcfa": "XAF", "xof": "XOF", "eur": "EUR", "euro": "EUR", "usd": "USD",
-           "mad": "MAD", "gnf": "GNF", "cdf": "CDF"}
+DEVISES = {"xaf": "XAF", "cfa": "XAF", "fcfa": "XAF", "xof": "XOF", "eur": "EUR", "euro": "EUR", "euros": "EUR",
+           "usd": "USD", "gbp": "GBP", "chf": "CHF", "cad": "CAD", "mad": "MAD", "dirhams": "MAD", "gnf": "GNF",
+           "cdf": "CDF", "ngn": "NGN", "naira": "NGN", "ghs": "GHS", "kes": "KES", "zar": "ZAR", "cny": "CNY",
+           "jpy": "JPY", "tnd": "TND", "dzd": "DZD", "egp": "EGP", "xpf": "XPF", "kmf": "KMF", "rwf": "RWF",
+           "bif": "BIF", "djf": "DJF", "mga": "MGA", "mur": "MUR", "ugx": "UGX", "tzs": "TZS", "kwd": "KWD"}
 
 
 def metadonnees(texte: str, cote: Cote) -> dict:
