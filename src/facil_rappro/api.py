@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -87,6 +88,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
 
     # ── Utilitaires ──
     def charger(session_id: str, modification: bool = False):
+        if not re.fullmatch(r"[0-9a-z]{4,32}", session_id):
+            raise HTTPException(400, "Identifiant invalide")
         d = esp.stockage.session(session_id)
         if not d:
             raise HTTPException(404, "Rapprochement introuvable")
@@ -107,10 +110,12 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         return v
 
     def dans_espace(chemin: str) -> Path:
-        p = Path(chemin).resolve()
-        if esp.racine.resolve() not in p.parents and p != esp.racine.resolve():
+        """Chemin normalisé, garanti à l'intérieur de l'espace de travail (anti-traversée)."""
+        base = os.path.realpath(esp.racine)
+        cible = os.path.realpath(os.path.join(base, chemin))
+        if not cible.startswith(base + os.sep):
             raise HTTPException(403, "Chemin hors de l'espace de travail")
-        return p
+        return Path(cible)
 
     # ── Tableau de bord ──
     @app.get("/api/etat")
@@ -203,8 +208,9 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         cible = esp.dossier_banque if cote == "banque" else esp.dossier_compta
         noms = []
         for f in fichiers:
-            nom = Path(f.filename or "fichier").name
-            with open(cible / nom, "wb") as out:
+            nom = re.sub(r"[^\w.\- ()°]", "_", Path(f.filename or "fichier").name).lstrip(".") or "fichier"
+            destination = dans_espace(str(cible / nom))
+            with open(destination, "wb") as out:
                 shutil.copyfileobj(f.file, out)
             noms.append(nom)
         return {"deposes": noms}

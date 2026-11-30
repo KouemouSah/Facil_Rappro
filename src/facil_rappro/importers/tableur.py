@@ -14,6 +14,7 @@ from .disposition import colonne_de, metadonnees
 
 def _cellules_csv(chemin: Path) -> list[list[str]]:
     brut = chemin.read_bytes()
+    texte = brut.decode("latin-1")  # repli : latin-1 décode tout octet
     for enc in ("utf-8-sig", "cp1252", "latin-1"):
         try:
             texte = brut.decode(enc)
@@ -23,8 +24,10 @@ def _cellules_csv(chemin: Path) -> list[list[str]]:
     try:
         dialecte = csv.Sniffer().sniff(texte[:4096], delimiters=";,\t|")
     except csv.Error:
-        dialecte = csv.excel
-        dialecte.delimiter = ";" if texte.count(";") > texte.count(",") else ","
+        class Dialecte(csv.excel):  # ne jamais modifier csv.excel lui-même (état global)
+            delimiter = ";" if texte.count(";") > texte.count(",") else ","
+
+        dialecte = Dialecte
     return [row for row in csv.reader(io.StringIO(texte), dialecte)]
 
 

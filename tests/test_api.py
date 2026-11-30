@@ -99,7 +99,10 @@ def test_validation_verrouille_et_csrf(client):
     assert c.post(f"/api/sessions/{sid}/relancer", headers={"origin": "https://malveillant.example"}).status_code == 403
     c.post(f"/api/sessions/{sid}/valider", json={"utilisateur": "T"})
     assert c.post(f"/api/sessions/{sid}/relancer").status_code == 409
-    assert c.delete("/api/fichiers", params={"chemin": str(_.racine / "3_PARAMETRES" / "facil_rappro.db")}).status_code == 403
+    r = c.delete("/api/fichiers", params={"chemin": str(_.racine / "3_PARAMETRES" / "facil_rappro.db")})
+    assert r.status_code == 403
+    r = c.get("/api/telecharger", params={"chemin": "../../etc/passwd"})
+    assert r.status_code == 403
 
 
 def test_validation_refusee_si_anomalie_non_confirmee(client):
