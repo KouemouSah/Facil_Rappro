@@ -2,7 +2,7 @@
 ; Le nom technique (Facil_Rappro : exécutable, dossiers, AppId) ne change pas : les mises à jour restent en place.
 ; Compilation : ISCC.exe /DVersion=1.0.0 packaging\installateur.iss   (après PyInstaller)
 #ifndef Version
-  #define Version "1.1.0"
+  #define Version "1.1.1"
 #endif
 #define Nom "Easy Rappro"
 #define NomComplet "Easy Rappro by Facil"

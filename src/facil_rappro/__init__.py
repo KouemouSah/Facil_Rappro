@@ -4,7 +4,7 @@ Le paquet, l'exécutable, le dossier de travail et le dépôt gardent le nom tec
 les changer casserait les mises à jour et les espaces de travail existants. Le nom commercial est PRODUIT.
 """
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 PRODUIT = "Easy Rappro"
 PRODUIT_COMPLET = "Easy Rappro by Facil"
 EDITEUR = {
