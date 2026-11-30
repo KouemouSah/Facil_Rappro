@@ -1,0 +1,23 @@
+name: CodeQL
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: "17 4 * * 1"
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  analyse:
+    name: Analyse de sécurité (${{ matrix.langage }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        langage: [python, javascript-typescript]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with: {languages: "${{ matrix.langage }}", queries: security-and-quality}
+      - uses: github/codeql-action/analyze@v3

@@ -1,0 +1,347 @@
+# Documentation technique (développeur)
+
+<span class="statut statut--valide">validé</span> · version 1.0 · novembre 2026 · code de référence : `src/facil_rappro/` 1.0.0
+
+Les règles de gestion sont spécifiées dans les [spécifications](05-specifications-workflows.md) ; ce document décrit **comment** elles sont implémentées. La mise en place du poste est décrite dans la [configuration](07-configuration-environnement.md).
+
+## 1. Principes d'architecture
+
+| Principe | Mise en œuvre |
+|---|---|
+| **Local-first** | Le serveur HTTP écoute sur `127.0.0.1` uniquement. L'OCR tourne en local (ONNX). La base est un fichier SQLite dans l'espace de travail. Aucune télémétrie. |
+| **Un cœur, deux façades** | Le même moteur Python sert l'API web (v1) et le serveur MCP (v2). |
+| **Déterminisme** | Aucune IA générative dans le traitement. Le pointage, le classement et l'explication sont des algorithmes et des règles explicites, reproductibles et testables. |
+| **Exactitude** | `Decimal` partout ; une convention de signe unique (« flux ») ; aucun montant masqué. |
+| **Humain dans la boucle** | L'automate propose, l'utilisateur dispose. Les choix manuels sont prioritaires et journalisés ; la validation est un acte explicite. |
+| **Zéro build front** | HTML, CSS et JavaScript natifs, sans framework ni dépendance. Ils sont servis tels quels et fonctionnent hors ligne. |
+
+## 2. Architecture en couches
+
+```mermaid
+flowchart TB
+  subgraph PRES["Présentation"]
+    UI["web/ — index.html, app.js, styles.css<br/>SPA sans build, routage par #hash"]
+    EDGE["Fenêtre Edge --app<br/>(launcher.ouvrir_fenetre)"]
+    CL["Claude Desktop<br/>(v2, client MCP)"]
+  end
+  subgraph FACADES["Façades"]
+    API["api.py — FastAPI<br/>127.0.0.1, garde Host, tâche de fond"]
+    MCP["mcp_serveur.py — stdio<br/>outils à retour agrégé"]
+    LAN["launcher.py — uvicorn, port,<br/>arrêt à l'inactivité"]
+  end
+  subgraph METIER["Domaine"]
+    MOT["moteur.py — pointage, classement,<br/>état, contrôles, écritures, explication"]
+    RAP["rapports.py — Excel, PDF, CSV"]
+    MOD["modeles.py — Ligne, Releve, flux"]
+  end
+  subgraph INFRA["Infrastructure"]
+    ESP["espace.py — dossiers, découverte,<br/>appariement, archivage"]
+    IMP["importers/ — pdf, disposition, tableur"]
+    STO["stockage.py — SQLite"]
+    MAJ["mises_a_jour.py — GitHub Releases"]
+    TXT["texte.py — montants, dates"]
+  end
+  FS[("Espace de travail<br/>Documents\\Facil_Rappro")]
+  DB[("facil_rappro.db")]
+  GH(["api.github.com<br/>(lecture publique)"])
+  EDGE --> UI --> API
+  CL --> MCP
+  LAN --> API
+  API --> MOT & RAP & ESP & STO & MAJ
+  MCP --> ESP & MOT & STO
+  ESP --> IMP & STO
+  IMP --> TXT & MOD
+  MOT --> MOD & TXT
+  ESP --> FS
+  STO --> DB
+  MAJ -.-> GH
+```
+
+Les dépendances vont toujours vers le bas. `moteur` ne connaît ni HTTP, ni SQLite, ni le système de fichiers : il est testé en mémoire.
+
+## 3. Modèle de données
+
+### 3.1 Objets du domaine
+
+```mermaid
+classDiagram
+  class Ligne {
+    id: str  « B1, C3, RB1… »
+    cote: banque | compta
+    date, date_valeur: date
+    libelle, reference, piece: str
+    debit, credit: Decimal
+    solde: Decimal?
+    confiance: float
+    alertes: list~str~
+    page: int?
+    flux() Decimal
+    montant() Decimal
+  }
+  class Releve {
+    cote, fichier, methode
+    numero_compte, intitule, devise
+    debut, fin: date
+    solde_ouverture, solde_cloture: Decimal?
+    total_debit_annonce, total_credit_annonce
+    empreinte: sha256
+    alertes, pages
+  }
+  class Session {
+    id, statut: brouillon | valide
+    debut, fin
+    precedent: dict?
+    classements: dict~id, dict~
+    journal: list
+    valide_le, valide_par, note
+  }
+  class Pointage {
+    id
+    banque: list~id~
+    compta: list~id~
+    mode: exact | combinaison | approche | manuel
+    score: float
+    ecart: Decimal
+    motif: str
+  }
+  class Compte {
+    id, intitule, banque
+    numero_bancaire, compte_comptable
+    journal, devise
+  }
+  class Parametres {
+    fenetre_jours = 20
+    tolerance_arrondi = 1
+    taille_max_combinaison = 4
+    jours_suspens_ancien = 60
+    regles: list~Regle~
+  }
+  class Regle {
+    motif: regex
+    categorie, compte, libelle
+    sens: tous | entree | sortie
+    action: a_comptabiliser | suspens | ignorer
+  }
+  Releve "1" *-- "n" Ligne
+  Session "1" --> "1" Compte
+  Session "1" *-- "2" Releve : banque, compta
+  Session "1" *-- "n" Pointage
+  Parametres "1" *-- "n" Regle
+```
+
+### 3.2 Convention de signe « flux »
+
+`Ligne.flux` est le mouvement **en faveur de l'entreprise** : `crédit − débit` pour la banque, `débit − crédit` pour la comptabilité. Deux lignes se rapprochent si leurs flux sont égaux. Tout le moteur repose sur cette seule grandeur. Exemple : des frais bancaires de 11 500 ont un flux de −11 500 sur le relevé (débit banque), et de −11 500 une fois comptabilisés (crédit du 52x). La fonction `disposition._orienter` fait l'opération inverse : elle reconstitue débit et crédit à partir d'un flux signé.
+
+### 3.3 Base SQLite (`3_PARAMETRES/facil_rappro.db`)
+
+| Table | Colonnes | Contenu |
+|---|---|---|
+| `parametres` | `cle` PK, `valeur` (JSON) | `entreprise`, `parametres` (tolérances et règles), `precedent:<compte_id>` (saisie manuelle) |
+| `comptes` | `id` PK, `donnees` (JSON `Compte`) | Référentiel des comptes bancaires |
+| `cache` | `empreinte` PK, `nom`, `releves` (JSON), `lu_le` | Résultat de lecture par SHA-256 : un fichier n'est lu qu'une fois |
+| `sessions` | `id` PK, `compte_id`, `debut`, `fin`, `statut`, `donnees` (JSON complet), `cree_le`, `valide_le`, `dossier` | Brouillons et rapprochements validés ; `donnees.report` contient ce qui passe à la période suivante |
+
+Index : `ix_sessions_compte (compte_id, fin)`. L'accès est protégé par un `threading.RLock`, avec `check_same_thread=False`. La base est mono-processus et n'est pas prévue pour un partage réseau.
+
+La sérialisation passe par `modeles.en_json`. Un `Decimal` entier devient `int`, sinon `float`. Les dates passent en ISO. La désérialisation utilise `releve_depuis_json` et `session_depuis_json`.
+
+!!! note "Précision de la sérialisation"
+    `en_json` convertit les `Decimal` non entiers en `float` pour le JSON. C'est sans effet pour des montants à 2 décimales, relus via `Decimal(str(v))`, mais une évolution vers des chaînes décimales serait plus stricte.
+
+## 4. Pipeline d'import
+
+```mermaid
+flowchart LR
+  F["Fichier"] --> X{"Extension"}
+  X -- ".pdf" --> P["pdf.lire_pdf"]
+  X -- ".csv .txt .xlsx .xlsm" --> T["tableur.lire_tableau"]
+  X -- ".ofx" --> O["tableur.lire_ofx"]
+  P --> M["mots_page : texte natif ≥ 15 mots ?"]
+  M -- "oui" --> N["mots PyMuPDF"]
+  M -- "non" --> R["OCR RapidOCR 200 DPI<br/>redressement · essai 90°/270°"]
+  N & R --> G["rangees (regroupement vertical)"]
+  G --> H["detecter_entete"]
+  H --> NP["nature_page : banque / compta"]
+  NP --> E["extraire_lignes :<br/>colonnes, dates, montants, soldes, totaux"]
+  T --> E2["en-tête dans 40 lignes,<br/>colonne_de()"]
+  E & E2 & O --> RS["reparer_par_solde"]
+  RS --> REL["Releve normalisé + SHA-256"]
+```
+
+Les étapes clés :
+
+1. **Mots positionnés.** PyMuPDF donne les mots natifs avec leurs coordonnées. Pour un scan, RapidOCR renvoie des boîtes avec texte et confiance. L'angle médian des mots longs sert à redresser la page s'il est inférieur à 0,15 rad. Une page majoritairement verticale (plus de 40 % des mots longs) est relue à 90° et 270°. `_score_orientation` retient le sens où l'en-tête est reconnu et où la colonne Date précède les montants.
+2. **Rangées.** Les mots sont regroupés par centre vertical, avec un seuil d'une demi-hauteur médiane.
+3. **En-tête.** `detecter_entete` retient la rangée qui reconnaît le plus de colonnes (vocabulaire `COLONNES`). Il faut au moins 3 colonnes, dont une date et une colonne numérique. Les paires de mots (« Solde débiteur ») et l'en-tête sur deux lignes sont gérés.
+4. **Affectation.** Un mot va à la colonne numérique ou textuelle la plus proche de son centre. Un nombre n'est pris pour un montant que si son **bord droit** atteint la colonne : les montants sont alignés à droite. Une date collée à du texte (« 29/09/26DTA… ») est éclatée (`eclater`). Une rangée sans date peut être un solde, un total ou la suite du libellé précédent. Après un total ou un solde final, les rangées sont « figées » : les pieds de page ne sont pas rattachés.
+5. **Documents multiples.** Les pages sont regroupées par nature. Une page sans en-tête reprend l'en-tête de la précédente. Les pages d'états déjà établis sont ignorées.
+
+### 4.1 Algorithme de réparation par le solde
+
+```text
+prec ← solde_ouverture (ou solde(1) − flux(1), avec alerte)
+pour chaque ligne i :
+    a ← montant lu, b ← solde lu, s ← ligne suivante
+    si b connu et | |b − prec| − a | ≤ 0,01 et a > 0 :
+        orienter(ligne, b − prec)                 # le solde fixe le sens débit/crédit
+    sinon si b connu et s.solde connu et | |s.solde − b| − s.montant | ≤ 0,01 et b ≠ prec :
+        orienter(ligne, b − prec)                 # solde confirmé par la suivante → montant corrigé
+        alerte « montant corrigé par le solde courant »
+    sinon si a > 0 :
+        solde ← prec + flux                       # montant cru, solde recalculé
+        alerte « solde corrigé » ou « solde absent, recalculé »
+    sinon :
+        alerte « ligne incertaine : montant illisible »
+    prec ← solde de la ligne
+si clôture absente : clôture ← prec ; sinon si écart > 0,01 : alerte sur le document
+```
+
+L'idée est d'utiliser **la redondance du relevé** : chaque solde courant est une somme de contrôle de la ligne. Une erreur de lecture isolée, sur un montant ou sur un solde, est détectée et corrigée. Deux erreurs consécutives sont seulement signalées. Les alertes de ligne alimentent les contrôles C3c et C4c. C'est ce qui permet d'affirmer, sur le pilote, que 100 % des lignes lues par OCR sont confirmées.
+
+## 5. Moteur
+
+| Fonction | Rôle |
+|---|---|
+| `pointer(banque, compta, p, deja)` | 3 passes : exact 1↔1 glouton par score, combinaisons 1↔n / n↔1 (pool de 16, taille ≤ 4), approché ≤ tolérance |
+| `nouvelle_session(compte, b, c, p, precedent)` | Insère les suspens reportés (`RB*`, `RC*`), pointe, classe, journalise |
+| `classer(s, p)` | Correspondance probable (C11), puis règles ordonnées pour la banque, suspens pour la comptabilité ; respecte `manuel` |
+| `etat(s, p)` | Soldes rapprochés, écart, statut, écart d'ouverture, taux de pointage |
+| `ecritures(s)` | Regroupement par (compte, libellé, catégorie), écritures équilibrées |
+| `controles(s, p)` | C1 à C11 et leurs sous-contrôles |
+| `explication(s, p)` | Texte d'analyse en français, chiffré |
+| `pointer_manuellement`, `depointer`, `reclasser`, `relancer` | Ajustements utilisateur, tous tracés par `Session.trace` |
+| `suspens_pour_suite(s)` | Report vers la période suivante |
+| `vue_complete(s, p)` | Objet unique consommé par l'interface et les rapports |
+
+**Complexité.**
+
+- Passe 1 : indexation par flux, puis tri des candidates, soit O(n log n) en pratique.
+- Passe 2 : bornée par le pool de 16 et la taille 4, soit au plus C(16,2) + C(16,3) + C(16,4) = 2 500 sommes par ligne. Le temps reste négligeable pour des relevés de quelques centaines de lignes.
+
+**Score de la passe 1** : `100 − 1,5 × jours + 25 × réf + 10 × similarité` (voir RG-10). Le terme de référence domine volontairement : un n° de pièce ou de facture commun l'emporte sur la proximité de date.
+
+## 6. Tâche d'analyse et concurrence
+
+`POST /api/analyser` démarre `analyser_fond` dans un thread *daemon*. Un verrou empêche deux analyses simultanées. L'état (`en_cours`, `message`, `avance`, `total`, `erreur`, `resultat`) est exposé par `GET /api/tache` et sondé par l'interface toutes les 1,2 s. Un fichier en erreur n'interrompt pas les autres ; il remonte dans `resultat.erreurs`. Les documents non appariés remontent dans `resultat.orphelins`.
+
+## 7. API REST
+
+Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagger). Corps en JSON, sauf mention contraire.
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| GET | `/api/version` | Version et identité de l'éditeur (sert aussi de signe de vie) |
+| GET | `/api/etat` | Tableau de bord : dossiers, fichiers à traiter et documents reconnus, brouillons, nombre de validés, entreprise, tâche |
+| POST | `/api/analyser` | Lance l'analyse en tâche de fond |
+| GET | `/api/tache` | Progression et résultat de l'analyse |
+| POST | `/api/depot` | *multipart* : `cote` (banque/compta) + `fichiers[]` → copie dans le dossier correspondant |
+| DELETE | `/api/fichiers?chemin=` | Supprime un fichier (chemin contrôlé dans l'espace) |
+| GET | `/api/sessions/{sid}` | Vue complète : session, état, contrôles, écritures, explication, entreprise, dossier |
+| DELETE | `/api/sessions/{sid}` | Supprime un **brouillon** (sans effet sur un validé) |
+| POST | `/api/sessions/{sid}/pointer` | `{banque: [ids], compta: [ids]}` → pointage manuel (400 si ligne déjà pointée ou côté vide) |
+| DELETE | `/api/sessions/{sid}/pointages/{pid}` | Dépointage |
+| POST | `/api/sessions/{sid}/classer` | `{ligne | lignes, categorie?, compte?, libelle?, action?, memoriser?}` |
+| POST | `/api/sessions/{sid}/relancer` | Relance du pointage automatique (manuels conservés) |
+| POST | `/api/sessions/{sid}/compte` | Mise à jour du compte (intitulé, banque, compte comptable, journal, devise, n° bancaire) |
+| POST | `/api/sessions/{sid}/precedent` | `{fin, solde_banque, solde_compta}` → active C1/C2, mémorisé par compte |
+| POST | `/api/sessions/{sid}/note` | Commentaire |
+| GET | `/api/sessions/{sid}/apercu.pdf` | Aperçu PDF (fichier temporaire) |
+| POST | `/api/sessions/{sid}/valider` | `{utilisateur?}` → livrables, archivage, `audit.json`, report ; 400 si déjà validé |
+| GET | `/api/historique` | Rapprochements validés et leurs livrables |
+| GET | `/api/telecharger?chemin=` | Téléchargement d'un fichier de l'espace |
+| POST | `/api/ouvrir` | `{chemin}` → ouvre un dossier ou un fichier dans l'Explorateur |
+| GET / PUT | `/api/entreprise` | Identité de l'entreprise |
+| GET / POST | `/api/entreprise/logo` | Lecture / dépôt du logo (PNG, JPG) |
+| GET / PUT | `/api/parametres` | Tolérances et règles (`regles: []` rétablit les règles par défaut) |
+| GET / PUT | `/api/comptes` | Référentiel des comptes |
+| DELETE | `/api/comptes/{cid}` | Suppression d'un compte |
+| GET | `/api/suggestions` | Autocomplétion : comptes, catégories, libellés, journaux, banques |
+| GET | `/api/mise-a-jour` | Vérification de la dernière release |
+| POST | `/api/mise-a-jour/installer` | Téléchargement et lancement silencieux de l'installateur (Windows) |
+| GET | `/`, `/aide/…`, `/*` | Interface, aide intégrée (site MkDocs embarqué, si présent), fichiers statiques |
+
+## 8. Sécurité
+
+### 8.1 Mesures en place
+
+| Menace | Mesure | Code |
+|---|---|---|
+| Exposition réseau | Écoute sur **127.0.0.1** uniquement, jamais `0.0.0.0` | `launcher.main` (`host="127.0.0.1"`) |
+| **DNS rebinding** : une page externe fait résoudre son domaine vers 127.0.0.1 pour lire l'API | Middleware `garde_hote` : refus 403 si l'en-tête `Host` n'est pas `127.0.0.1` ou `localhost` | `api.garde_hote` |
+| Lecture inter-origines par une page web | Aucun en-tête CORS : le navigateur interdit à une autre origine de **lire** les réponses | FastAPI par défaut |
+| Traversée de répertoires | `dans_espace` résout le chemin et exige qu'il soit dans l'espace ; les noms déposés sont réduits à leur nom de base | `api.dans_espace`, `api.depot` |
+| Fuite de données | Aucune télémétrie. La seule requête sortante va vers l'API publique des releases, sans identifiant, avec l'en-tête `User-Agent: Facil_Rappro/<version>`. Elle est désactivable (`FACIL_RAPPRO_SANS_MAJ`). | `mises_a_jour.py` |
+| Intégrité des pièces | Empreinte SHA-256 de chaque source dans `audit.json` | `importers.empreinte` |
+| Injection dans l'interface | Toutes les valeurs affichées passent par `esc()` (échappement HTML) | `web/app.js` |
+| Secrets et données dans le dépôt | Garde-données, gitleaks, secret scanning | [CI/CD](06-politique-github-cicd.md) |
+
+### 8.2 Durcissements de la version 1.0 (issus de la revue critique)
+
+| Risque relevé en revue | Correction | Test |
+|---|---|---|
+| **Requêtes forgées (CSRF)** : une page web pouvait envoyer un dépôt ou relancer une analyse | Toute requête d'écriture dont l'en-tête `Origin` (ou `Referer`) n'est pas `127.0.0.1`/`localhost` est refusée (403) | `test_validation_verrouille_et_csrf` |
+| **Verrouillage côté serveur** : un rapprochement validé restait modifiable via l'API | `pointer`, `classer`, `relancer`, `compte`, `precedent`, `note` renvoient **409** sur une session `valide` ; `valider` exige `forcer: true` si un contrôle est en erreur | `test_validation_refusee_si_anomalie_non_confirmee` |
+| **Mise à jour non vérifiée** | L'installateur n'est lancé que si son SHA-256 figure dans `SHA256SUMS.txt` publié avec la release | `mises_a_jour.telecharger_et_installer` |
+| **Suppression trop large** | `DELETE /api/fichiers` est limité à `1_A_TRAITER` | `test_validation_verrouille_et_csrf` |
+
+!!! warning "Risque résiduel"
+    L'installateur et l'exécutable ne sont pas encore signés (Authenticode) : Windows SmartScreen affiche un avertissement au premier lancement. La signature nécessite un certificat de l'éditeur (jalon v1.1).
+
+## 9. Interface (web/)
+
+- **Routage** par `#hash` : `#accueil`, `#rapprochement/<id>`, `#historique`, `#parametres`, `#aide`.
+- **État** global `S` : vue courante, onglet, sélections, filtres, suggestions.
+- **Automatismes** :
+    - surveillance des dossiers toutes les 5 s sur le tableau de bord, avec lancement de l'analyse si un fichier n'a pas été lu ;
+    - signe de vie `GET /api/version` toutes les 20 s, utilisé par l'arrêt à l'inactivité du lanceur ;
+    - vérification de mise à jour 3 s après le démarrage.
+- **Onglets du rapprochement** : Synthèse, Écarts à traiter, Pointage, Écritures à passer, Données lues, Journal.
+- **Autocomplétion** : éléments `<datalist>` alimentés par `/api/suggestions`.
+- **Accessibilité** : `role="tablist"` et `role="tab"`, modale `aria-modal`, zone `aria-live` pour les notifications, thème clair ou sombre.
+- **Mode démonstration** : si `window.FACIL_DEMO` existe, chargé par `demo.js` et généré par `scripts/construire_site.py`, l'appel `api()` est servi par un jeu de réponses précalculé par le vrai moteur sur les fixtures fictives.
+
+## 10. Extension MCP (v2)
+
+`mcp_serveur.py` expose le cœur à Claude par le protocole MCP (stdio). **Le modèle supervise sans jamais lire les données** : chaque outil exécute le traitement en local et ne renvoie que des compteurs, des codes de contrôle et des statuts.
+
+| Outil | Retour (agrégé) |
+|---|---|
+| `rappro_initialiser` | Espace créé, liste des dossiers, racine, version, consigne de dépôt |
+| `rappro_statut` | Nombres de fichiers en attente (banque, compta), de brouillons, de validés |
+| `rappro_lancer` | Fichiers lus, fichiers en erreur, documents sans contrepartie, puis pour chaque rapprochement : statut d'équilibre, nombres de lignes, correspondances, taux de pointage, non rapprochées, écritures proposées, `{code: statut}` des contrôles, listes `anomalies` et `a_verifier` |
+| `rappro_verifier(session)` | Le même résumé pour une session |
+| `rappro_ouvrir_interface` | Lance l'interface locale, où la revue et la validation restent humaines |
+
+L'invite `rapprochement` porte des **règles de supervision**. Le modèle suit la séquence initialiser → statut → lancer → vérifier. Il explique les codes en anomalie et renvoie vers l'interface. Il ne propose jamais de valider un rapprochement en anomalie et ne demande jamais à voir les données.
+
+`tests/test_mcp.py` vérifie, sur le jeu fictif, qu'aucun libellé, tiers, n° de compte ni montant n'apparaît dans les réponses sérialisées.
+
+!!! note "Limites du prototype v2"
+    - `rappro_lancer` crée une nouvelle session à chaque appel, sans la déduplication par empreintes que fait l'API.
+    - `rappro_ouvrir_interface` annonce le port 8765, même si le lanceur a dû en choisir un autre.
+    - `racine` (chemin local de l'espace) est renvoyé au modèle. C'est un chemin, pas une donnée comptable, mais il peut contenir le nom d'utilisateur Windows.
+
+    Voir le [plan d'implémentation § 7](08-plan-implementation.md#7-v2-extension-claude-mcpb-perimetre-dimplementation).
+
+## 11. Tests
+
+| Fichier | Portée |
+|---|---|
+| `tests/test_moteur.py` | Lecture des montants et des dates, affichage, import CSV/Excel/PDF texte (identique au CSV), rapprochement complet, contrôles, pointage et dépointage manuels, reclassement conservé, sérialisation aller-retour, report des suspens, OCR d'un relevé scanné fictif |
+| `tests/test_api.py` | Espace créé automatiquement, parcours complet par l'API, report vers la période suivante, sécurité (hôte, chemins), interface servie |
+| `tests/test_mcp.py` | Outils MCP : résultat attendu et **absence de fuite** |
+| `tests/test_donnees_reelles.py` | Pièces réelles (`datas/`, non versionné) : nombres de lignes, soldes d'ouverture et de clôture, 17 correspondances, écritures 6318/6745, solde rapproché et écart résiduel identiques au rapprochement du comptable, C3/C4/C3b/C4b/C5 conformes. Ignoré en CI. |
+| `tests/e2e/test_parcours_ui.py` | Playwright : lance l'application réelle (ou une version installée via `FACIL_RAPPRO_URL`) et parcourt l'interface |
+| `tests/fixtures/generer.py` | Génère le jeu **fictif** : CSV, XLSX, PDF texte et PDF scanné, avec correspondances, remise n↔1, frais, agios, chèque en suspens et virement non identifié |
+
+## 12. Étendre l'application
+
+| Besoin | Où intervenir |
+|---|---|
+| Nouvel intitulé de colonne | `importers/disposition.COLONNES` (motif sur le texte compacté) |
+| Nouvelle devise | `disposition.DEVISES` (lecture), `moteur.DECIMALES` (affichage) |
+| Nouveau format (MT940, CAMT.053) | Nouvelle fonction dans `importers/`, branchée dans `importers.lire_fichier` et `EXTENSIONS`, qui produit des `Releve` |
+| Nouvelle règle de classement par défaut | `moteur.REGLES_DEFAUT` (l'ordre compte) |
+| Nouveau contrôle | `moteur.controles`, puis [spécifications § 8](05-specifications-workflows.md), guide utilisateur et règles de supervision MCP |
+| Nouvel onglet Excel | `rapports.excel` |

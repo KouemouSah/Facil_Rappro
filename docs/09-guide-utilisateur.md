@@ -1,0 +1,302 @@
+# Guide utilisateur
+
+<span class="statut statut--valide">validé</span> · version 1.0 · novembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
+
+Facil_Rappro fait votre rapprochement bancaire en trois actions : **déposer**, **vérifier**, **valider**. Tout se passe sur votre ordinateur : vos relevés et votre comptabilité ne sont jamais envoyés sur Internet.
+
+!!! tip "Essayer sans rien installer"
+    La <a href="../demo/index.html">démonstration en ligne</a> présente l'interface réelle sur des données fictives.
+
+## 1. Installation
+
+1. Téléchargez `Facil_Rappro_Setup_X.Y.Z.exe` depuis la [page des versions](https://github.com/KouemouSah/Facil_Rappro/releases/latest), ou demandez-le à votre service informatique.
+2. Double-cliquez sur le fichier. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur **Informations complémentaires**, puis **Exécuter quand même**. Faites-le uniquement si le fichier provient de la page officielle ou de votre service informatique.
+3. Suivez l'assistant (en français). **Aucun droit d'administrateur n'est nécessaire.** Cochez « Créer un raccourci sur le Bureau » si vous le souhaitez.
+4. À la fin, laissez cochée la case **Lancer Facil_Rappro**.
+
+L'installation crée :
+
+- le raccourci **Facil_Rappro** dans le menu Démarrer, et sur le Bureau si vous l'avez demandé ;
+- le raccourci **Facil_Rappro — dossier de travail**, qui ouvre votre espace ;
+- l'espace de travail `Documents\Facil_Rappro`.
+
+## 2. Premier lancement
+
+L'application s'ouvre dans sa propre fenêtre, sans barre d'adresse. C'est une page locale affichée par Microsoft Edge. Vous arrivez sur le **tableau de bord**.
+
+![Tableau de bord : zones de dépôt des relevés bancaires et des extraits comptables, bouton « Lancer le rapprochement »](assets/captures/accueil.png)
+
+| Zone de l'écran | Rôle |
+|---|---|
+| Barre de gauche | Tableau de bord, Rapprochement, Historique, Paramètres, Aide ; bascule de thème clair ou sombre ; logo de l'éditeur et version |
+| Pastille « Traitement 100 % local » | Rappel : aucune donnée ne quitte l'ordinateur |
+| Bandeau du haut | L'identité de **votre** entreprise, ou un bouton pour la renseigner ; un bandeau de mise à jour si une nouvelle version existe |
+| Deux zones de dépôt | **Relevés bancaires** et **Extraits comptables** |
+| Rapprochements en cours | Les brouillons à vérifier |
+
+Votre espace de travail contient :
+
+```text
+Documents\Facil_Rappro\
+├── 1_A_TRAITER\RELEVES_BANQUE         ← les relevés de la banque
+├── 1_A_TRAITER\EXTRAITS_COMPTABLES    ← le grand livre du compte banque
+├── 2_TRAITES                          ← les rapprochements validés, rangés par compte et par période
+└── 3_PARAMETRES                       ← votre logo, la base locale
+```
+
+**Fermer l'application** : fermez simplement la fenêtre. Le programme s'arrête de lui-même environ une minute et demie plus tard.
+
+## 3. Personnaliser l'identité de votre entreprise (une seule fois)
+
+Menu **Paramètres → Identité de l'entreprise**.
+
+![Paramètres : identité de l'entreprise, comptes bancaires, règles de classement, tolérances](assets/captures/parametres.png)
+
+1. Renseignez la raison sociale, l'adresse, la ville, le pays, le téléphone, l'e-mail et l'identifiant fiscal ou RCCM.
+2. Indiquez dans **Préparé par (par défaut)** votre nom et votre fonction : il sera repris comme valideur.
+3. Choisissez la **couleur des rapports**, qui sert pour les en-têtes de tableaux.
+4. **Logo** : cliquez sur **Choisir…** et sélectionnez un PNG ou un JPG.
+5. Cliquez sur **Enregistrer**.
+
+Ces informations figurent en tête de tous vos PDF et classeurs Excel. La mention de l'éditeur FACIL reste en pied de page.
+
+## 4. Déposer les fichiers
+
+Vous avez deux façons de faire, au choix :
+
+- **glisser-déposer** les fichiers sur la bonne zone du tableau de bord, ou utiliser **＋ Ajouter** ;
+- **copier** les fichiers dans les dossiers : **Ouvrir le dossier** les ouvre dans l'Explorateur.
+
+| À déposer | Dans | Formats |
+|---|---|---|
+| Le **relevé bancaire** de la période | Relevés bancaires | PDF (même scanné), CSV, Excel `.xlsx`, OFX |
+| L'**extrait du grand livre** du compte banque (compte 521…), pour la **même période** | Extraits comptables | PDF (même scanné), CSV, Excel `.xlsx` |
+
+!!! tip "Bonnes pratiques"
+    - Un PDF qui contient **à la fois** le relevé et le grand livre est accepté : chaque page est reconnue. Déposez-le dans l'une ou l'autre zone.
+    - **Un fichier par compte bancaire.** Un PDF regroupant plusieurs comptes serait archivé en entier avec le premier compte validé.
+    - Préférez les relevés **téléchargés** (PDF natif, CSV, OFX) aux scans quand la banque les propose : la lecture est alors exacte.
+    - Pour un scan : 200 DPI minimum, page entière, sans annotation manuscrite sur les montants.
+    - Un fichier Excel ancien (`.xls`) doit être réenregistré en `.xlsx`.
+
+Sous chaque fichier, l'application indique ce qu'elle a reconnu : type, n° de compte, période, nombre de lignes, et « OCR » s'il s'agit d'un scan.
+
+## 5. L'analyse automatique
+
+Dès qu'un fichier nouveau est présent, **l'analyse démarre seule**. Une barre de progression indique la page lue. Vous pouvez aussi cliquer sur **▶ Lancer le rapprochement**.
+
+L'application :
+
+1. lit chaque fichier, par OCR local pour les scans ;
+2. vérifie chaque ligne grâce au **solde courant** et corrige les erreurs de lecture qu'il permet de détecter ;
+3. associe chaque relevé au grand livre du même compte et de la même période ;
+4. pointe les opérations, classe les écarts, calcule l'état et exécute les contrôles.
+
+Comptez de quelques secondes (CSV, Excel, PDF natif) à environ une minute pour un document scanné de plusieurs pages. Un fichier déjà lu ne l'est plus jamais : il est reconnu par son empreinte.
+
+S'il n'y a qu'un rapprochement, son écran s'ouvre directement. Sinon, ouvrez-le depuis **Rapprochements en cours**.
+
+!!! warning "Messages possibles"
+    - « *… relevé sans extrait comptable correspondant* » : déposez le grand livre de la même période, ou vérifiez qu'il s'agit du même compte.
+    - « *Aucun tableau reconnu* » : le fichier ne contient pas de tableau d'opérations lisible (voir § 13).
+
+## 6. Lire la synthèse
+
+L'en-tête du rapprochement affiche quatre indicateurs : **Solde banque**, **Solde comptable**, **Pointage** (nombre de correspondances et d'opérations non rapprochées) et **Écart final**, avec son statut.
+
+| Statut | Signification |
+|---|---|
+| ✓ **Équilibré** | Le solde comptable rapproché est égal au solde bancaire rapproché. |
+| ≈ **Équilibré à l'arrondi près** | L'écart est inférieur à la tolérance (1 par défaut). L'explication précise s'il existait déjà à l'ouverture, ce qui arrive avec un grand livre tenu avec des centimes dans une devise qui n'en a pas. |
+| ! **Écart à justifier** | Il reste des opérations à traiter ou à pointer. |
+
+![Onglet Synthèse : état de rapprochement en deux colonnes, analyse de l'expert, contrôles](assets/captures/synthese.png)
+
+L'onglet **Synthèse** présente :
+
+- **l'état de rapprochement** en deux colonnes :
+    - à gauche, la **comptabilité** : son solde, les opérations bancaires pas encore comptabilisées, le solde rapproché ;
+    - à droite, la **banque** : son solde, les écritures pas encore passées à la banque, le solde rapproché ;
+- **l'analyse de l'expert** : un texte qui résume le résultat, chiffres à l'appui ;
+- **les contrôles** : ✓ conforme, ! à vérifier, ✕ anomalie, i information.
+
+| Contrôle | Ce qu'il vérifie |
+|---|---|
+| C1 / C2 | Le solde d'ouverture est égal au solde du rapprochement précédent (banque / comptabilité) |
+| C3 / C4 | Ouverture + mouvements = clôture, sur le relevé et sur le grand livre ; totaux imprimés ; qualité de lecture |
+| C5 | Le relevé et le grand livre concernent bien le même compte |
+| C6 | Les périodes coïncident ; opérations datées hors période |
+| C7 | Doublons probables |
+| C8 | Équilibre final |
+| C9 | Suspens de plus de 60 jours |
+| C10 | Opérations imputées en compte d'attente 4711 |
+| C11 | Opération bancaire de même montant qu'une écriture non pointée : à pointer à la main pour éviter de la comptabiliser deux fois |
+
+Le détail de chaque contrôle est donné dans les [spécifications § 8](05-specifications-workflows.md#8-controles-c1-a-c11-tels-que-codes).
+
+## 7. Saisir le rapprochement précédent (premier rapprochement d'un compte)
+
+La première fois qu'un compte est rapproché dans Facil_Rappro, l'application ne connaît pas votre dernier état validé. Le contrôle C1 l'indique (« i »).
+
+1. Dans la **Synthèse**, ouvrez **Rapprochement précédent**.
+2. Saisissez la date d'**arrêté** (par exemple le 31/08), le **solde banque rapproché** et le **solde comptable** de votre dernier état validé.
+3. Cliquez sur **Enregistrer**. Les contrôles C1 et C2 comparent alors les soldes d'ouverture.
+
+**Ensuite, plus rien à saisir.** Chaque rapprochement validé transmet au suivant ses soldes et ses suspens.
+
+Le bloc **Compte rapproché** permet de compléter l'intitulé, la banque, le compte comptable, le **journal de banque** (repris dans les écritures) et la devise. Ces informations sont mémorisées.
+
+## 8. Traiter les écarts
+
+Onglet **Écarts à traiter** : chaque opération non rapprochée reçoit une **proposition**.
+
+![Onglet Écarts à traiter : catégorie, compte et traitement proposés, modifiables ligne à ligne ou par lot](assets/captures/ecarts.png)
+
+| Cas | Proposition par défaut |
+|---|---|
+| Agios, intérêts débiteurs prélevés par la banque | compte **6745**, « À comptabiliser » |
+| Frais, commissions, tenue de compte, cotisation carte… | compte **6318**, « À comptabiliser » |
+| Intérêts créditeurs | compte **7712**, « À comptabiliser » |
+| Autre entrée ou sortie à la banque, non identifiée | compte d'attente **4711**, « À comptabiliser » : précisez le compte |
+| Même montant qu'une écriture non pointée | « Correspondance probable à vérifier », en suspens : allez la pointer (§ 9) |
+| Écriture comptable pas encore passée à la banque (chèque émis, remise) | « Suspens (reporter) » : elle sera reprise au rapprochement suivant |
+
+**Modifier une ligne** : changez la catégorie, le compte (la liste propose les comptes déjà utilisés) ou le traitement. L'enregistrement est immédiat.
+
+**Modifier plusieurs lignes** :
+
+1. cochez-les ;
+2. renseignez la catégorie, le compte et/ou l'action dans la barre du haut ;
+3. cliquez sur **Appliquer à la sélection**.
+
+**Mémoriser comme règle** : cochez cette case avant d'appliquer. Les opérations au libellé semblable seront ensuite classées de la même façon.
+
+| Traitement | Effet |
+|---|---|
+| **À comptabiliser** | Une écriture est proposée (onglet Écritures à passer) |
+| **Suspens (reporter)** | Aucune écriture ; l'opération est reportée sur la période suivante |
+| **Ignorer** | Aucune écriture, aucun report. L'opération reste visible dans l'état, « à justifier » |
+
+Vos choix ne sont jamais écrasés par l'automate.
+
+## 9. Pointer manuellement
+
+Onglet **Pointage** : la banque à gauche, la comptabilité à droite. Les filtres permettent d'afficher les lignes non pointées, pointées ou toutes.
+
+![Onglet Pointage : sélection de lignes de chaque côté, total et différence, bouton Pointer](assets/captures/pointage.png)
+
+1. Cliquez sur une ou plusieurs lignes **banque**. Les lignes comptables **de même montant** sont alors encadrées.
+2. Cliquez sur une ou plusieurs lignes **comptables**.
+3. Vérifiez la barre du bas : les totaux de chaque côté et la **différence**.
+4. Cliquez sur **⇄ Pointer**.
+
+Pour défaire un pointage, cliquez sur **✕** à côté de son numéro (#). **↻ Relancer le pointage automatique** refait les pointages automatiques et conserve les vôtres.
+
+!!! note "Pointer avec un écart"
+    Vous pouvez pointer des lignes de montants différents. L'écart est enregistré et reste visible dans l'écart final : rien n'est masqué.
+
+## 10. Écritures à passer
+
+L'onglet **Écritures à passer** regroupe les opérations « à comptabiliser » en **une écriture par compte**. Chaque écriture est datée de la fin de période et passée au journal de banque.
+
+![Onglet Écritures à passer : débit 6318 et 6745, crédit du compte banque, total équilibré](assets/captures/ecritures.png)
+
+Exemple (données fictives de la démonstration, septembre 2026) :
+
+| Compte | Libellé | Débit | Crédit |
+|---|---|---|---|
+| 6318 | FRAIS BANCAIRES SEPT. 26 | 39 500 | |
+| 52110000 | FRAIS BANCAIRES SEPT. 26 | | 39 500 |
+| 6745 | AGIOS SEPT. 26 | 18 750 | |
+| 52110000 | AGIOS SEPT. 26 | | 18 750 |
+| 52110000 | ENCAISSEMENT À IDENTIFIER SEPT. 26 | 150 000 | |
+| 4711 | ENCAISSEMENT À IDENTIFIER SEPT. 26 | | 150 000 |
+
+Le détail des opérations regroupées figure dans la colonne **Détail**. À la validation, ces écritures sont exportées dans un fichier CSV prêt à importer dans votre logiciel comptable.
+
+Les onglets **Données lues** et **Journal** servent au contrôle. *Données lues* montre les lignes telles qu'elles ont été lues ; les lignes corrigées par le solde courant y sont en orange, avec la mention « à vérifier ». *Journal* retrace chaque action, datée.
+
+## 11. Valider
+
+Quand l'état vous convient, cliquez sur **✓ Valider et générer**. Vous pouvez d'abord ouvrir **👁 Aperçu PDF**.
+
+![Fenêtre de validation : nom du valideur, commentaire, confirmation en cas d'anomalie](assets/captures/validation.png)
+
+1. Indiquez **Validé par** (nom et fonction) et, si besoin, un **commentaire**.
+2. Si un contrôle est en anomalie ou si l'écart n'est pas justifié, cochez **Je valide en connaissance de cause malgré les anomalies**.
+3. Cliquez sur **✓ Valider et générer**.
+
+L'application :
+
+- produit l'**état PDF** (à faire signer : Établi par / Vérifié par / Approuvé par), le **classeur Excel** (8 onglets) et le **CSV d'écritures** ;
+- déplace vos pièces sources dans le dossier du rapprochement ;
+- écrit un journal d'audit (`audit.json`) avec l'empreinte de chaque pièce.
+
+Les dossiers « à traiter » ne contiennent plus que ce qui reste à faire.
+
+!!! warning "Une validation est définitive"
+    Un rapprochement validé ne peut plus être modifié ni supprimé. Pour corriger, faites la régularisation sur la période suivante.
+
+## 12. Retrouver vos documents
+
+- Menu **Historique** : tous les rapprochements validés, avec leurs liens **PDF**, **Excel** et **CSV**, et 📂 pour ouvrir le dossier.
+- Dans l'Explorateur : `Documents\Facil_Rappro\2_TRAITES\<compte>\<AAAA-MM-JJ>_<AAAA-MM-JJ>\`.
+
+```text
+2_TRAITES\Banque_Démo_compte_courant\2026-09-01_2026-09-30\
+├── sources\                                           relevé et grand livre d'origine
+├── Rapprochement_52110000_20260901-20260930.pdf
+├── Rapprochement_52110000_20260901-20260930.xlsx
+├── Rapprochement_52110000_20260901-20260930_ecritures_import.csv
+└── audit.json
+```
+
+## 13. Mises à jour
+
+Au démarrage, si l'ordinateur est connecté, Facil_Rappro vérifie s'il existe une nouvelle version. Si c'est le cas, un bandeau **⬆ Version X.Y.Z disponible** apparaît. Cliquez sur **Installer** : l'application se ferme, se met à jour et redémarre. Rien n'est installé sans votre clic.
+
+Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mises à jour → Rechercher une mise à jour**. Seule la page publique des versions est consultée : aucune de vos données n'est envoyée.
+
+## 14. Questions fréquentes
+
+??? question "Mes données sont-elles envoyées quelque part ?"
+    Non. La lecture, y compris l'OCR, et les calculs se font sur votre ordinateur. Le programme n'écoute que sur l'adresse locale de votre poste. La seule connexion Internet est la vérification des mises à jour, qui ne transmet aucune donnée ; votre service informatique peut la désactiver.
+
+??? question "L'application s'est trompée de pointage. Que faire ?"
+    Dans **Pointage**, cliquez sur ✕ à côté du pointage erroné, puis pointez les bonnes lignes. Vos pointages manuels sont conservés si vous relancez le pointage automatique.
+
+??? question "Pourquoi un écart de quelques centimes ?"
+    Votre grand livre est probablement tenu avec des centimes alors que la devise (XAF) n'en a pas. Si l'écart existait déjà à l'ouverture, l'explication le précise ; le statut est « équilibré à l'arrondi près ». Vous pouvez le solder par une écriture d'arrondi.
+
+??? question "Comment changer le compte proposé pour les frais ?"
+    Pour une fois : modifiez le compte dans **Écarts à traiter**. Pour toujours : cochez **Mémoriser comme règle**, ou modifiez la règle dans **Paramètres → Règles de classement**. **Rétablir les règles par défaut** revient au paramétrage d'origine.
+
+??? question "Je gère plusieurs comptes bancaires."
+    Déposez le relevé et le grand livre de chaque compte. L'application forme les paires par n° de compte et par période, et crée un rapprochement par compte. Les comptes sont listés, et modifiables, dans **Paramètres → Comptes bancaires**.
+
+??? question "Que deviennent les chèques non encaissés ?"
+    Ce sont des suspens. Ils figurent dans l'état côté banque, puis sont reportés automatiquement sur le rapprochement suivant, où ils seront pointés avec le débit de la banque. Au-delà de 60 jours, le contrôle C9 les signale.
+
+??? question "Puis-je abandonner un rapprochement en cours ?"
+    Oui : sur le tableau de bord, cliquez sur ✕ à côté du brouillon. Vos fichiers restent dans les dossiers « à traiter ».
+
+??? question "Puis-je déplacer l'espace de travail (par exemple hors OneDrive) ?"
+    Oui, via la variable d'environnement `FACIL_RAPPRO_ESPACE`, à définir par votre service informatique (voir [Configuration § 2](07-configuration-environnement.md#2-variables-denvironnement)).
+
+## 15. Dépannage
+
+| Symptôme | Cause probable | Solution |
+|---|---|---|
+| « Aucun tableau reconnu » sous un fichier | En-tête de colonnes absent ou inhabituel ; image trop floue | Utilisez le relevé téléchargé (PDF natif, CSV) ; rescannez à 200–300 DPI ; vérifiez que l'en-tête comporte au moins une date, un montant (débit/crédit ou montant) et un libellé |
+| Lignes en orange « à vérifier », contrôle C3c ou C4c | Montants mal lus, corrigés ou incertains | Comparez avec la pièce dans **Données lues** ; si C3/C4 restent conformes, la correction est confirmée par les soldes |
+| C3 ou C4 en anomalie | Une ligne manque ou est mal lue | Vérifiez qu'aucune page ne manque ; rescannez ; préférez un fichier natif |
+| C1 / C2 en anomalie | Le solde d'ouverture diffère du précédent | Vérifiez le dernier état et la période du relevé ; corrigez la saisie du rapprochement précédent |
+| C6 « Périodes couvertes » | Relevé et grand livre de périodes différentes | Extrayez le grand livre sur la même période que le relevé |
+| C7 « Doublons » | Deux opérations identiques le même jour | Si elles sont légitimes (deux frais identiques), ignorez l'alerte ; sinon, il s'agit d'un doublon de saisie |
+| C11 en anomalie | Même montant des deux côtés, à des dates trop éloignées | Pointez les deux lignes à la main (§ 9) |
+| « Le module OCR n'est pas installé » | Installation incomplète | Réinstallez la dernière version |
+| Fichier `.xls` illisible | Ancien format Excel | Ouvrez-le dans Excel et enregistrez-le en `.xlsx` |
+| La fenêtre ne s'ouvre pas | Edge absent ou bloqué | L'application s'ouvre alors dans le navigateur par défaut ; sinon ouvrez `http://127.0.0.1:8765/` |
+| L'application s'est fermée seule | Fenêtre fermée ou inactive plus de 90 s | Relancez-la ; vos brouillons sont conservés |
+| Avertissement SmartScreen à l'installation | Installateur non encore signé | Vérifiez la provenance, puis « Exécuter quand même » ; ou faites installer par votre service informatique |
+| Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il ne contient que des messages techniques ; relisez-le avant envoi. |

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Facil_Rappro</title>
+  <meta name="description" content="Rapprochement bancaire automatisé, 100 % local — FACIL">
+  <link rel="icon" href="assets/icone.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app">
+    <aside class="nav" aria-label="Navigation principale">
+      <div class="nav-marque">
+        <img src="assets/icone.png" alt="" class="nav-icone">
+        <div>
+          <div class="nav-produit">Facil_Rappro</div>
+          <div class="nav-sous">Rapprochement bancaire</div>
+        </div>
+      </div>
+      <nav>
+        <a href="#accueil" data-vue="accueil" class="nav-lien"><span class="ico">⌂</span><span>Tableau de bord</span></a>
+        <a href="#rapprochement" data-vue="rapprochement" class="nav-lien" id="lien-rappro"><span class="ico">⇄</span><span>Rapprochement</span></a>
+        <a href="#historique" data-vue="historique" class="nav-lien"><span class="ico">☰</span><span>Historique</span></a>
+        <a href="#parametres" data-vue="parametres" class="nav-lien"><span class="ico">⚙</span><span>Paramètres</span></a>
+        <a href="#aide" data-vue="aide" class="nav-lien"><span class="ico">?</span><span>Aide</span></a>
+      </nav>
+      <div class="nav-bas">
+        <div class="local" title="Aucune donnée ne quitte cet ordinateur"><span class="pastille"></span>Traitement 100 % local</div>
+        <button class="lien-discret" id="bouton-theme" type="button" aria-label="Changer de thème">◐ Thème</button>
+        <div class="editeur">
+          <img src="assets/logo-facil.png" alt="FACIL" class="logo-editeur">
+          <div class="version" id="version">v—</div>
+        </div>
+      </div>
+    </aside>
+
+    <main class="contenu" id="contenu" tabindex="-1">
+      <header class="bandeau">
+        <div class="client" id="client"></div>
+        <div class="bandeau-actions">
+          <div id="maj" class="maj" hidden></div>
+        </div>
+      </header>
+      <div id="vue"></div>
+    </main>
+  </div>
+
+  <div id="modale" class="modale" hidden role="dialog" aria-modal="true" aria-labelledby="modale-titre">
+    <div class="modale-boite">
+      <button class="modale-fermer" type="button" aria-label="Fermer" data-fermer>×</button>
+      <div id="modale-corps"></div>
+    </div>
+  </div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <datalist id="dl-comptes"></datalist>
+  <datalist id="dl-categories"></datalist>
+  <datalist id="dl-libelles"></datalist>
+  <datalist id="dl-journaux"></datalist>
+  <datalist id="dl-banques"></datalist>
+  <script src="demo.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

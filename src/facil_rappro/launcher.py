@@ -1,0 +1,118 @@
+"""Lanceur : démarre le serveur local, ouvre l'interface en fenêtre d'application, s'arrête quand on la ferme."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+from . import __version__
+
+PORT_PREFERE = 8765
+INACTIVITE_MAX = 90  # secondes sans signe de vie de l'interface avant arrêt
+
+
+def _port_libre(prefere: int) -> int:
+    for port in (prefere, 0):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return s.getsockname()[1]
+            except OSError:
+                continue
+    raise RuntimeError("Aucun port local disponible")
+
+
+def _deja_lance(port: int) -> bool:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/version", timeout=1) as r:  # noqa: S310
+            return "version" in json.load(r)
+    except Exception:
+        return False
+
+
+def ouvrir_fenetre(url: str) -> None:
+    """Fenêtre d'application sans barre d'adresse (Edge ou Chrome), sinon navigateur par défaut."""
+    if os.environ.get("FACIL_RAPPRO_SANS_FENETRE"):
+        return
+    candidats = []
+    if sys.platform == "win32":
+        for base in (os.environ.get("PROGRAMFILES(X86)", ""), os.environ.get("PROGRAMFILES", ""),
+                     os.environ.get("LOCALAPPDATA", "")):
+            candidats += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
+                          Path(base) / "Google/Chrome/Application/chrome.exe"]
+    else:
+        candidats += [Path(p) for p in (shutil.which("google-chrome") or "", shutil.which("chromium") or "",
+                                        shutil.which("microsoft-edge") or "") if p]
+    for exe in candidats:
+        if exe and exe.exists():
+            subprocess.Popen([str(exe), f"--app={url}", "--window-size=1440,900"], close_fds=True)
+            return
+    webbrowser.open(url)
+
+
+def main(argv: list[str] | None = None) -> None:
+    ap = argparse.ArgumentParser(prog="facil-rappro", description="Facil_Rappro — rapprochement bancaire local")
+    ap.add_argument("--port", type=int, default=int(os.environ.get("FACIL_RAPPRO_PORT", PORT_PREFERE)))
+    ap.add_argument("--espace", help="Dossier de l'espace de travail (défaut : Documents/Facil_Rappro)")
+    ap.add_argument("--sans-fenetre", action="store_true", help="Ne pas ouvrir l'interface (serveur seul)")
+    ap.add_argument("--permanent", action="store_true", help="Ne pas s'arrêter quand l'interface est fermée")
+    ap.add_argument("--version", action="version", version=f"Facil_Rappro {__version__}")
+    args = ap.parse_args(argv)
+    if sys.stdout is None or sys.stderr is None:
+        # Exécutable fenêtré (sans console) : les sorties vont dans un journal local.
+        journal = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Facil_Rappro" / "facil_rappro.log"
+        journal.parent.mkdir(parents=True, exist_ok=True)
+        flux = open(journal, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        sys.stdout = sys.stdout or flux
+        sys.stderr = sys.stderr or flux
+
+    if _deja_lance(args.port):
+        if not args.sans_fenetre:
+            ouvrir_fenetre(f"http://127.0.0.1:{args.port}/")
+        return
+
+    import uvicorn
+
+    from .api import creer_app
+    from .espace import Espace
+
+    espace = Espace(Path(args.espace) if args.espace else None)
+    app = creer_app(espace)
+    dernier_signe = {"t": time.time(), "vu": False}
+
+    @app.middleware("http")
+    async def signe_de_vie(request, call_next):
+        dernier_signe["t"] = time.time()
+        dernier_signe["vu"] = True
+        return await call_next(request)
+
+    port = _port_libre(args.port)
+    config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
+    serveur = uvicorn.Server(config)
+
+    def surveiller():
+        while not serveur.should_exit:
+            time.sleep(5)
+            if dernier_signe["vu"] and time.time() - dernier_signe["t"] > INACTIVITE_MAX:
+                serveur.should_exit = True
+
+    if not args.permanent and not args.sans_fenetre:
+        threading.Thread(target=surveiller, daemon=True).start()
+    if not args.sans_fenetre:
+        threading.Timer(1.0, ouvrir_fenetre, args=(f"http://127.0.0.1:{port}/",)).start()
+    print(f"Facil_Rappro {__version__} — http://127.0.0.1:{port}/  (espace : {espace.racine})", flush=True)
+    serveur.run()
+
+
+if __name__ == "__main__":
+    main()

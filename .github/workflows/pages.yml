@@ -1,0 +1,39 @@
+name: Site (GitHub Pages)
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  construire:
+    name: Documentation et démo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -e . mkdocs-material
+      - run: python scripts/construire_site.py
+      - name: Aucune donnée réelle dans le site
+        env:
+          MOTS_INTERDITS: ${{ secrets.MOTS_INTERDITS }}
+        run: |
+          if [ -n "$MOTS_INTERDITS" ] && grep -rliE "$MOTS_INTERDITS" site/; then echo "::error::Donnée réelle détectée"; exit 1; fi
+      - uses: actions/upload-pages-artifact@v3
+        with: {path: site}
+  deployer:
+    name: Déploiement
+    needs: construire
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.d.outputs.page_url }}
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4

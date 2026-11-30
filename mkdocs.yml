@@ -1,0 +1,136 @@
+# Site de documentation de Facil_Rappro — MkDocs Material, charte FACIL (modèle doc-projet).
+# Construire : mkdocs build --strict   ·   Prévisualiser : mkdocs serve
+# Publication : GitHub Pages, sous /documentation/ (workflow pages.yml), à côté de la démo (/demo/).
+site_name: "Facil_Rappro — Documentation"
+site_description: "Rapprochement bancaire automatisé, 100 % local — documentation projet, utilisateur et technique"
+site_author: "FACIL — Emac SAH"
+site_url: "https://kouemousah.github.io/Facil_Rappro/documentation/"
+repo_url: "https://github.com/KouemouSah/Facil_Rappro"
+repo_name: "KouemouSah/Facil_Rappro"
+edit_uri: ""
+copyright: "© FACIL — Emac SAH"
+docs_dir: docs
+site_dir: site
+use_directory_urls: false
+
+# Le thème et les hooks vivent sous docs/overrides : ils ne sont pas des pages du site.
+exclude_docs: |
+  overrides/
+
+hooks:
+  - docs/overrides/hooks.py
+
+theme:
+  name: material
+  custom_dir: docs/overrides
+  language: fr
+  font: false
+  logo: assets/branding/icone.png
+  favicon: assets/branding/icone.png
+  icon:
+    menu: lucide/menu
+    previous: lucide/arrow-left
+    next: lucide/arrow-right
+    top: lucide/arrow-up
+    repo: lucide/git-merge
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/moon
+        name: Passer au thème sombre
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: lucide/sun
+        name: Passer au thème clair
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - toc.integrate
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.tabs.link
+
+plugins:
+  - search:
+      lang: fr
+  - offline
+
+extra:
+  generator: false
+  produit: "Facil_Rappro"
+  sous_titre: "Rapprochement bancaire"
+  editeur: "FACIL — Emac SAH"
+  version_doc: "1.0.0"
+  construite_le: "novembre 2026"
+  annee_construction: "2026"
+  confidentiel: false
+  liens_pied:
+    - titre: Accueil
+      page: index.html
+    - titre: Guide utilisateur
+      page: 09-guide-utilisateur.html
+    - titre: Documentation technique
+      page: 10-documentation-technique.html
+    - titre: Démonstration
+      page: ../demo/index.html
+
+extra_css:
+  - assets/extra.css
+  - assets/charte.css
+extra_javascript:
+  - assets/mermaid.min.js
+  - assets/extra.js
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - footnotes
+  - def_list
+  - abbr
+  - toc:
+      permalink: true
+      permalink_title: Lien vers cette section
+  - pymdownx.details
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.highlight
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Accueil: index.md
+  - Cadrage:
+      - Brief initial: 00-brief-initial.md
+      - Cadrage: 01-cadrage.md
+      - PRD: 02-prd.md
+      - Processus BPMN: 03-bpmn.md
+      - Business case: 04-business-case.md
+  - Conception:
+      - Spécifications: 05-specifications-workflows.md
+      - GitHub et CI/CD: 06-politique-github-cicd.md
+      - Environnement: 07-configuration-environnement.md
+      - Plan d'implémentation: 08-plan-implementation.md
+  - Utiliser:
+      - Guide utilisateur: 09-guide-utilisateur.md
+  - Développer:
+      - Documentation technique: 10-documentation-technique.md
+  - Capitaliser:
+      - Compétences: 11-dossier-competences.md
+      - Pitch STAR et IMRAD: 12-pitch.md
