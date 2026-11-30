@@ -126,7 +126,7 @@ def main() -> None:  # pragma: no cover - point d'entrée MCP
     except ImportError:  # SDK MCP 1.x
         from mcp.server.fastmcp import FastMCP as Serveur
 
-    mcp = Serveur("facil-rappro", instructions=REGLES_SUPERVISION)
+    mcp = Serveur("facil-rappro", instructions=REGLES_SUPERVISION, version=__version__)
 
     @mcp.tool()
     def rappro_initialiser() -> dict:
