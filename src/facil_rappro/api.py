@@ -1,0 +1,506 @@
+"""API web locale (127.0.0.1 uniquement) et service de l'interface."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import traceback
+from dataclasses import asdict
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import EDITEUR, __version__, mises_a_jour, rapports
+from .espace import Espace
+from .modeles import en_json
+from .moteur import (
+    REGLES_DEFAUT,
+    Compte,
+    Regle,
+    depointer,
+    nouvelle_session,
+    pointer_manuellement,
+    reclasser,
+    relancer,
+    session_depuis_json,
+    session_en_json,
+    suspens_pour_suite,
+    vue_complete,
+)
+from .texte import compact
+
+WEB = Path(__file__).parent / "web"
+HOTES_AUTORISES = {"127.0.0.1", "localhost"}
+
+
+def chemin_ressource(relatif: str) -> Path:
+    """Ressource embarquée (fonctionne aussi dans l'exécutable PyInstaller)."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent.parent))
+    for cand in (base / relatif, Path(__file__).parent / relatif, Path.cwd() / relatif):
+        if cand.exists():
+            return cand
+    return base / relatif
+
+
+class Tache:
+    def __init__(self):
+        self.en_cours = False
+        self.message = ""
+        self.avance = 0
+        self.total = 0
+        self.erreur = ""
+        self.termine_le = ""
+        self.resultat: dict = {}
+
+
+def creer_app(espace: Espace | None = None) -> FastAPI:
+    esp = espace or Espace()
+    app = FastAPI(title="Facil_Rappro", version=__version__, docs_url="/api/docs", redoc_url=None)
+    tache = Tache()
+    verrou = threading.Lock()
+    app.state.espace = esp
+
+    @app.middleware("http")
+    async def garde_hote(request: Request, call_next):
+        # Protection contre le « DNS rebinding » : seul l'hôte local peut appeler l'API.
+        hote = (request.headers.get("host") or "").split(":")[0]
+        if hote and hote not in HOTES_AUTORISES and hote != "testserver":
+            return JSONResponse({"detail": "Hôte non autorisé"}, status_code=403)
+        # Protection CSRF : une page d'un autre site ne peut pas déclencher d'écriture sur l'API locale.
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origine = request.headers.get("origin") or request.headers.get("referer") or ""
+            if origine:
+                from urllib.parse import urlparse
+
+                if (urlparse(origine).hostname or "") not in HOTES_AUTORISES | {"testserver"}:
+                    return JSONResponse({"detail": "Origine non autorisée"}, status_code=403)
+        return await call_next(request)
+
+    # ── Utilitaires ──
+    def charger(session_id: str, modification: bool = False):
+        d = esp.stockage.session(session_id)
+        if not d:
+            raise HTTPException(404, "Rapprochement introuvable")
+        if modification and d.get("statut") == "valide":
+            raise HTTPException(409, "Ce rapprochement est validé : il n'est plus modifiable.")
+        return session_depuis_json(d), d
+
+    def sauver(s, dossier: str = "") -> None:
+        donnees = session_en_json(s)
+        ancien = esp.stockage.session(s.id)
+        if ancien and ancien.get("report"):
+            donnees["report"] = ancien["report"]
+        esp.stockage.enregistrer_session(donnees, dossier or (ancien or {}).get("_dossier", ""))
+
+    def vue(s) -> dict:
+        v = vue_complete(s, esp.stockage.parametres())
+        v["entreprise"] = esp.stockage.entreprise()
+        return v
+
+    def dans_espace(chemin: str) -> Path:
+        p = Path(chemin).resolve()
+        if esp.racine.resolve() not in p.parents and p != esp.racine.resolve():
+            raise HTTPException(403, "Chemin hors de l'espace de travail")
+        return p
+
+    # ── Tableau de bord ──
+    @app.get("/api/etat")
+    def etat_general():
+        fichiers = []
+        cache_noms = {}
+        for f, cote in esp.fichiers_a_traiter():
+            from .importers import empreinte
+
+            h = empreinte(f)
+            rel = esp.stockage.cache_lire(h)
+            cache_noms[str(f)] = h
+            fichiers.append({
+                "chemin": str(f), "nom": f.name, "dossier": cote, "taille": f.stat().st_size,
+                "modifie": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes"),
+                "lu": rel is not None,
+                "documents": [{"cote": r.cote, "compte": r.numero_compte, "debut": en_json(r.debut), "fin": en_json(r.fin),
+                               "lignes": len(r.lignes), "methode": r.methode} for r in (rel or [])],
+            })
+        brouillons = esp.stockage.sessions("brouillon")
+        return {
+            "version": __version__, "editeur": EDITEUR, "racine": str(esp.racine),
+            "dossiers": {"banque": str(esp.dossier_banque), "compta": str(esp.dossier_compta),
+                         "traites": str(esp.racine / "2_TRAITES")},
+            "fichiers": fichiers, "brouillons": brouillons,
+            "valides": len(esp.stockage.sessions("valide")),
+            "entreprise": esp.stockage.entreprise(),
+            "tache": tache.__dict__,
+        }
+
+    # ── Analyse automatique ──
+    def analyser_fond():
+        try:
+            tache.erreur, tache.resultat = "", {}
+
+            def prog(msg, i, n):
+                tache.message, tache.avance, tache.total = msg, i, n
+
+            fichiers = esp.analyser(prog)
+            tache.message = "Rapprochement…"
+            paires = esp.apparier(fichiers)
+            p = esp.stockage.parametres()
+            existants = {
+                (x["banque"]["empreinte"], x["compta"]["empreinte"], (x["banque"]["pages"] or [None])[0]): x["id"]
+                for x in (esp.stockage.session(b["id"]) for b in esp.stockage.sessions("brouillon")) if x
+            }
+            crees = []
+            for b, c in paires:
+                cle = (b.empreinte, c.empreinte, (b.pages or [None])[0])
+                if cle in existants:
+                    crees.append(existants[cle])
+                    continue
+                compte = esp.stockage.trouver_compte(b.numero_compte, c.numero_compte)
+                if compte is None:
+                    compte = esp.stockage.enregistrer_compte(Compte(
+                        intitule=f"Compte n° {b.numero_compte}" if b.numero_compte else f"Compte {c.numero_compte}",
+                        numero_bancaire=b.numero_compte, compte_comptable=c.numero_compte,
+                        devise=b.devise or c.devise or "XAF"))
+                precedent = esp.stockage.precedent(compte.id, b.debut.isoformat() if b.debut else None)
+                s = nouvelle_session(compte, b, c, p, precedent)
+                sauver(s)
+                crees.append(s.id)
+            orphelins = [{"fichier": Path(r.fichier).name, "cote": r.cote} for f in fichiers for r in f.releves
+                         if not any(r is b or r is c for b, c in paires)]
+            erreurs = [{"fichier": f.nom, "erreur": f.erreur} for f in fichiers if f.erreur]
+            tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs}
+            tache.message = f"{len(crees)} rapprochement(s) prêt(s)"
+        except Exception as e:  # pragma: no cover - remonté à l'interface
+            tache.erreur = f"{e}"
+            traceback.print_exc()
+        finally:
+            tache.en_cours = False
+            tache.termine_le = datetime.now().isoformat(timespec="seconds")
+
+    @app.post("/api/analyser")
+    def analyser():
+        with verrou:
+            if tache.en_cours:
+                return {"en_cours": True}
+            tache.en_cours, tache.message, tache.avance, tache.total = True, "Démarrage…", 0, 0
+        threading.Thread(target=analyser_fond, daemon=True).start()
+        return {"en_cours": True}
+
+    @app.get("/api/tache")
+    def etat_tache():
+        return tache.__dict__
+
+    @app.post("/api/depot")
+    async def depot(cote: str = Form(...), fichiers: list[UploadFile] = File(...)):
+        cible = esp.dossier_banque if cote == "banque" else esp.dossier_compta
+        noms = []
+        for f in fichiers:
+            nom = Path(f.filename or "fichier").name
+            with open(cible / nom, "wb") as out:
+                shutil.copyfileobj(f.file, out)
+            noms.append(nom)
+        return {"deposes": noms}
+
+    @app.delete("/api/fichiers")
+    def retirer_fichier(chemin: str):
+        p = dans_espace(chemin)
+        if (esp.racine / "1_A_TRAITER").resolve() not in p.parents:
+            raise HTTPException(403, "Seuls les fichiers à traiter peuvent être retirés.")
+        if p.exists():
+            p.unlink()
+        return {"ok": True}
+
+    # ── Sessions ──
+    @app.get("/api/sessions/{sid}")
+    def lire_session(sid: str):
+        s, d = charger(sid)
+        v = vue(s)
+        v["dossier"] = d.get("_dossier", "")
+        return v
+
+    @app.delete("/api/sessions/{sid}")
+    def supprimer_session(sid: str):
+        esp.stockage.supprimer_session(sid)
+        return {"ok": True}
+
+    @app.post("/api/sessions/{sid}/pointer")
+    def api_pointer(sid: str, corps: dict = Body(...)):
+        s, _ = charger(sid, modification=True)
+        try:
+            pointer_manuellement(s, corps.get("banque", []), corps.get("compta", []), esp.stockage.parametres())
+        except (ValueError, KeyError) as e:
+            raise HTTPException(400, str(e)) from e
+        sauver(s)
+        return vue(s)
+
+    @app.delete("/api/sessions/{sid}/pointages/{pid}")
+    def api_depointer(sid: str, pid: str):
+        s, _ = charger(sid, modification=True)
+        depointer(s, pid, esp.stockage.parametres())
+        sauver(s)
+        return vue(s)
+
+    @app.post("/api/sessions/{sid}/classer")
+    def api_classer(sid: str, corps: dict = Body(...)):
+        s, _ = charger(sid, modification=True)
+        ids = corps.get("lignes") or [corps["ligne"]]
+        for lid in ids:
+            reclasser(s, lid, esp.stockage.parametres(), categorie=corps.get("categorie"), compte=corps.get("compte"),
+                      libelle=corps.get("libelle"), action=corps.get("action"))
+        # Apprentissage : mémoriser la règle si l'utilisateur le demande.
+        if corps.get("memoriser") and corps.get("compte"):
+            p = esp.stockage.parametres()
+            idx = s.index()
+            motif = compact(idx[ids[0]].libelle)[:12]
+            if motif:
+                p.regles.insert(0, Regle(motif, corps.get("categorie") or "Règle personnalisée", corps["compte"],
+                                         corps.get("libelle") or corps.get("categorie") or "", "tous",
+                                         corps.get("action") or "a_comptabiliser"))
+                esp.stockage.ecrire_parametres(p)
+        sauver(s)
+        return vue(s)
+
+    @app.post("/api/sessions/{sid}/relancer")
+    def api_relancer(sid: str):
+        s, _ = charger(sid, modification=True)
+        relancer(s, esp.stockage.parametres())
+        sauver(s)
+        return vue(s)
+
+    @app.post("/api/sessions/{sid}/compte")
+    def api_compte(sid: str, corps: dict = Body(...)):
+        s, _ = charger(sid, modification=True)
+        for k in ("intitule", "banque", "compte_comptable", "journal", "devise", "numero_bancaire"):
+            if k in corps and corps[k] is not None:
+                setattr(s.compte, k, str(corps[k]).strip())
+        esp.stockage.enregistrer_compte(s.compte)
+        s.trace("compte modifié", **{k: v for k, v in corps.items() if v is not None})
+        sauver(s)
+        return vue(s)
+
+    @app.post("/api/sessions/{sid}/precedent")
+    def api_precedent(sid: str, corps: dict = Body(...)):
+        s, _ = charger(sid, modification=True)
+        prec = dict(s.precedent or {})
+        for k in ("solde_banque", "solde_compta", "fin"):
+            if corps.get(k) not in (None, ""):
+                prec[k] = str(corps[k]).replace(" ", "").replace(" ", "").replace(",", ".") if k != "fin" else corps[k]
+        s.precedent = prec
+        esp.stockage.ecrire(f"precedent:{s.compte.id}", prec)
+        s.trace("rapprochement précédent saisi", **prec)
+        sauver(s)
+        return vue(s)
+
+    @app.post("/api/sessions/{sid}/note")
+    def api_note(sid: str, corps: dict = Body(...)):
+        s, _ = charger(sid, modification=True)
+        s.note = corps.get("note", "")
+        sauver(s)
+        return {"ok": True}
+
+    @app.get("/api/sessions/{sid}/apercu.pdf")
+    def apercu(sid: str):
+        s, _ = charger(sid)
+        sortie = Path(tempfile.gettempdir()) / f"facil_rappro_apercu_{sid}.pdf"
+        rapports.pdf(vue(s), esp.stockage.entreprise(), sortie, chemin_ressource("facil_rappro/web/assets/logo-facil.png"))
+        return FileResponse(sortie, media_type="application/pdf", filename=f"Apercu_{rapports.nom_fichier(vue(s))}.pdf",
+                            content_disposition_type="inline")
+
+    @app.post("/api/sessions/{sid}/valider")
+    def valider(sid: str, corps: dict = Body(default={})):
+        s, _ = charger(sid)
+        if s.statut == "valide":
+            raise HTTPException(400, "Ce rapprochement est déjà validé.")
+        from .moteur import controles as _controles
+
+        anomalies = [c["code"] for c in _controles(s, esp.stockage.parametres()) if c["statut"] == "erreur"]
+        if anomalies and not corps.get("forcer"):
+            raise HTTPException(409, f"Anomalies à lever ou à confirmer avant validation : {', '.join(anomalies)}.")
+        ent = esp.stockage.entreprise()
+        if corps.get("utilisateur"):
+            ent["utilisateur"] = corps["utilisateur"]
+        s.statut = "valide"
+        s.valide_le = datetime.now().isoformat(timespec="seconds")
+        s.valide_par = corps.get("utilisateur") or ent.get("utilisateur") or os.environ.get("USERNAME", "")
+        s.trace("validation", par=s.valide_par)
+        v = vue(s)
+        v["entreprise"] = ent
+        dossier = esp.dossier_traite(s.compte.intitule or s.compte.compte_comptable, s.debut, s.fin)
+        base = rapports.nom_fichier(v)
+        produits = {
+            "excel": str(rapports.excel(v, ent, dossier / f"{base}.xlsx")),
+            "pdf": str(rapports.pdf(v, ent, dossier / f"{base}.pdf", chemin_ressource("facil_rappro/web/assets/logo-facil.png"))),
+            "csv": str(rapports.csv_ecritures(v, dossier / f"{base}_ecritures_import.csv")),
+        }
+        sources = esp.archiver_sources([s.banque.fichier, s.compta.fichier], dossier)
+        # Les autres brouillons qui utilisaient les mêmes fichiers sont caducs.
+        for autre in esp.stockage.sessions("brouillon"):
+            if autre["id"] != s.id and set(autre["fichiers"]) & {s.banque.fichier, s.compta.fichier}:
+                esp.stockage.supprimer_session(autre["id"])
+        audit = {
+            "application": f"Facil_Rappro {__version__}", "editeur": EDITEUR, "valide_le": s.valide_le,
+            "valide_par": s.valide_par, "compte": asdict(s.compte), "periode": [en_json(s.debut), en_json(s.fin)],
+            "sources": [{"fichier": Path(x).name, "sha256": h} for x, h in
+                        ((s.banque.fichier, s.banque.empreinte), (s.compta.fichier, s.compta.empreinte))],
+            "etat": v["etat"], "controles": v["controles"], "ecritures": v["ecritures"], "journal": s.journal,
+            "produits": {k: Path(x).name for k, x in produits.items()},
+        }
+        (dossier / "audit.json").write_text(json.dumps(audit, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
+        donnees = session_en_json(s)
+        donnees["report"] = en_json(suspens_pour_suite(s))
+        donnees["produits"] = produits
+        donnees["sources_archivees"] = sources
+        esp.stockage.enregistrer_session(donnees, str(dossier))
+        return {"dossier": str(dossier), "produits": produits, "sources": sources}
+
+    # ── Historique et fichiers produits ──
+    @app.get("/api/historique")
+    def historique():
+        out = []
+        for x in esp.stockage.sessions("valide"):
+            d = esp.stockage.session(x["id"]) or {}
+            out.append({**x, "produits": d.get("produits", {}), "valide_par": d.get("valide_par", ""),
+                        "ecart": None})
+        return out
+
+    @app.get("/api/telecharger")
+    def telecharger(chemin: str):
+        p = dans_espace(chemin)
+        if not p.is_file():
+            raise HTTPException(404, "Fichier introuvable")
+        return FileResponse(p, filename=p.name)
+
+    @app.post("/api/ouvrir")
+    def ouvrir(corps: dict = Body(...)):
+        p = dans_espace(corps.get("chemin") or str(esp.racine))
+        if sys.platform == "win32":
+            os.startfile(p)  # type: ignore[attr-defined]  # noqa: S606
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return {"ok": True}
+
+    # ── Paramètres ──
+    @app.get("/api/entreprise")
+    def lire_entreprise():
+        return esp.stockage.entreprise()
+
+    @app.put("/api/entreprise")
+    def ecrire_entreprise(corps: dict = Body(...)):
+        ent = {**esp.stockage.entreprise(), **{k: v for k, v in corps.items() if k != "logo"}}
+        esp.stockage.ecrire("entreprise", ent)
+        return ent
+
+    @app.post("/api/entreprise/logo")
+    async def logo(fichier: UploadFile = File(...)):
+        ext = Path(fichier.filename or "logo.png").suffix.lower()
+        if ext not in (".png", ".jpg", ".jpeg"):
+            raise HTTPException(400, "Logo attendu au format PNG ou JPG.")
+        cible = esp.racine / "3_PARAMETRES" / f"logo_entreprise{ext}"
+        with open(cible, "wb") as out:
+            shutil.copyfileobj(fichier.file, out)
+        ent = esp.stockage.entreprise()
+        ent["logo"] = str(cible)
+        esp.stockage.ecrire("entreprise", ent)
+        return ent
+
+    @app.get("/api/entreprise/logo")
+    def lire_logo():
+        ent = esp.stockage.entreprise()
+        if not ent.get("logo") or not Path(ent["logo"]).exists():
+            raise HTTPException(404)
+        return FileResponse(ent["logo"])
+
+    @app.get("/api/parametres")
+    def lire_parametres():
+        p = esp.stockage.parametres()
+        return en_json({**{k: v for k, v in asdict(p).items() if k != "regles"}, "regles": [asdict(r) for r in p.regles]})
+
+    @app.put("/api/parametres")
+    def ecrire_parametres(corps: dict = Body(...)):
+        p = esp.stockage.parametres()
+        for k in ("fenetre_jours", "taille_max_combinaison", "jours_suspens_ancien"):
+            if k in corps:
+                setattr(p, k, int(corps[k]))
+        if "tolerance_arrondi" in corps:
+            p.tolerance_arrondi = Decimal(str(corps["tolerance_arrondi"]))
+        if "regles" in corps:
+            p.regles = [Regle(**r) for r in corps["regles"]] if corps["regles"] else list(REGLES_DEFAUT)
+        esp.stockage.ecrire_parametres(p)
+        return lire_parametres()
+
+    @app.get("/api/comptes")
+    def comptes():
+        return [asdict(c) for c in esp.stockage.comptes()]
+
+    @app.put("/api/comptes")
+    def ecrire_compte(corps: dict = Body(...)):
+        return asdict(esp.stockage.enregistrer_compte(Compte(**{k: str(v) for k, v in corps.items() if k in Compte.__dataclass_fields__})))
+
+    @app.delete("/api/comptes/{cid}")
+    def supprimer_compte(cid: str):
+        esp.stockage.supprimer_compte(cid)
+        return {"ok": True}
+
+    @app.get("/api/suggestions")
+    def suggestions():
+        """Autocomplétion : comptes, catégories et libellés déjà utilisés (aucune ressaisie)."""
+        p = esp.stockage.parametres()
+        comptes = {r.compte: r.categorie for r in p.regles}
+        categories = {r.categorie for r in p.regles}
+        libelles = {r.libelle for r in p.regles}
+        journaux = {c.journal for c in esp.stockage.comptes() if c.journal}
+        banques = {c.banque for c in esp.stockage.comptes() if c.banque}
+        for x in esp.stockage.sessions():
+            d = esp.stockage.session(x["id"]) or {}
+            for c in d.get("classements", {}).values():
+                if c.get("compte"):
+                    comptes.setdefault(c["compte"], c.get("categorie", ""))
+                if c.get("categorie"):
+                    categories.add(c["categorie"])
+                if c.get("libelle"):
+                    libelles.add(c["libelle"])
+        for c in esp.stockage.comptes():
+            if c.compte_comptable:
+                comptes.setdefault(c.compte_comptable, c.intitule)
+        return {"comptes": [{"compte": k, "libelle": v} for k, v in sorted(comptes.items())],
+                "categories": sorted(categories), "libelles": sorted(x for x in libelles if x),
+                "journaux": sorted(journaux), "banques": sorted(banques)}
+
+    # ── Mises à jour ──
+    @app.get("/api/mise-a-jour")
+    def verifier_maj():
+        return mises_a_jour.verifier()
+
+    @app.post("/api/mise-a-jour/installer")
+    def installer_maj():
+        return mises_a_jour.telecharger_et_installer()
+
+    @app.get("/api/version")
+    def version():
+        return {"version": __version__, "editeur": EDITEUR}
+
+    # ── Interface et aide ──
+    aide = chemin_ressource("aide")
+    if aide.exists():
+        app.mount("/aide", StaticFiles(directory=aide, html=True), name="aide")
+
+    @app.get("/")
+    def racine():
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-store"})
+
+    @app.get("/aide")
+    def aide_absente():
+        return RedirectResponse("/#aide")
+
+    app.mount("/", StaticFiles(directory=WEB), name="web")
+    return app

@@ -1,0 +1,44 @@
+{
+  "manifest_version": "0.3",
+  "name": "facil-rappro",
+  "display_name": "Facil_Rappro — Rapprochement bancaire",
+  "version": "1.0.0",
+  "description": "Rapprochement bancaire automatisé, 100 % local. Claude supervise le processus sans jamais lire vos données.",
+  "long_description": "Lancez la commande « rapprochement » : l'extension crée l'espace de travail local, lit vos relevés bancaires et extraits comptables (PDF, même scannés, Excel, CSV, OFX), effectue le pointage, explique les écarts et prépare les écritures. Les outils ne renvoient au modèle que des indicateurs agrégés (nombres, codes de contrôle) : aucun libellé, montant ni numéro de compte. La revue et la validation se font dans l'interface locale.",
+  "author": { "name": "FACIL — Emac SAH", "url": "https://emacsah.com" },
+  "homepage": "https://kouemousah.github.io/Facil_Rappro/",
+  "documentation": "https://kouemousah.github.io/Facil_Rappro/documentation/",
+  "repository": { "type": "git", "url": "https://github.com/KouemouSah/Facil_Rappro" },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/Facil_Rappro_MCP.exe",
+    "mcp_config": {
+      "command": "${__dirname}/server/Facil_Rappro_MCP.exe",
+      "args": [],
+      "env": { "FACIL_RAPPRO_ESPACE": "${user_config.espace}" }
+    }
+  },
+  "tools": [
+    { "name": "rappro_initialiser", "description": "Crée l'espace de travail local et indique où déposer les fichiers." },
+    { "name": "rappro_statut", "description": "Fichiers en attente et rapprochements en cours (compteurs uniquement)." },
+    { "name": "rappro_lancer", "description": "Lit et rapproche en local ; renvoie des indicateurs agrégés." },
+    { "name": "rappro_verifier", "description": "Résultat des contrôles C1–C11 d'un rapprochement." },
+    { "name": "rappro_ouvrir_interface", "description": "Ouvre l'interface locale de revue et de validation." }
+  ],
+  "prompts": [
+    { "name": "rapprochement", "description": "Lancer et superviser un rapprochement bancaire", "text": "Lance un rapprochement bancaire avec Facil_Rappro en suivant tes règles de supervision : appelle rappro_initialiser, guide le dépôt des fichiers, puis rappro_lancer et rappro_verifier. Ne demande jamais à voir les données." }
+  ],
+  "user_config": {
+    "espace": {
+      "type": "directory",
+      "title": "Dossier de travail",
+      "description": "Dossier local où Facil_Rappro crée ses sous-dossiers (par défaut : Documents\\Facil_Rappro).",
+      "default": "${DOCUMENTS}/Facil_Rappro",
+      "required": false
+    }
+  },
+  "compatibility": { "platforms": ["win32"] },
+  "keywords": ["comptabilité", "rapprochement", "banque", "SYSCOHADA", "local"],
+  "license": "Proprietary"
+}

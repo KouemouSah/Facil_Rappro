@@ -1,0 +1,672 @@
+/* Facil_Rappro — interface. JavaScript sans dépendance ni étape de build, fonctionne hors ligne. */
+"use strict";
+
+const DEMO = !!window.FACIL_DEMO;
+const S = { info: null, vue: null, sid: null, onglet: "synthese", selB: new Set(), selC: new Set(),
+  filtre: { banque: "libres", compta: "libres" }, sugg: null, sondage: null, autoLance: false, selEcarts: new Set() };
+
+/* ── Utilitaires ─────────────────────────────────────────────────────────── */
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function fmt(n, dec) {
+  if (n === null || n === undefined || n === "") return "";
+  const v = Number(n);
+  const d = dec ?? (S.vue ? S.vue.etat.decimales : 0);
+  const reel = d === 0 && Math.round(v) !== v ? 2 : d;
+  return v.toLocaleString("fr-FR", { minimumFractionDigits: reel, maximumFractionDigits: reel });
+}
+const fdate = (iso) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
+const devise = () => (S.vue ? (S.vue.session.compte.devise || S.vue.session.banque.devise || "") : "");
+
+async function api(methode, url, corps, brut) {
+  if (DEMO) return window.FACIL_DEMO.api(methode, url, corps);
+  const opts = { method: methode, headers: {} };
+  if (corps instanceof FormData) opts.body = corps;
+  else if (corps !== undefined) { opts.body = JSON.stringify(corps); opts.headers["Content-Type"] = "application/json"; }
+  const r = await fetch(url, opts);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch (_) { /* ignoré */ }
+    throw new Error(msg);
+  }
+  return brut ? r : r.json();
+}
+
+function toast(msg, type = "") {
+  const t = document.createElement("div");
+  t.className = `toast ${type}`;
+  t.textContent = msg;
+  $("#toasts").append(t);
+  setTimeout(() => t.remove(), type === "erreur" ? 7000 : 3500);
+}
+async function action(fn, okMsg) {
+  try { const r = await fn(); if (okMsg) toast(okMsg, "ok"); return r; } catch (e) { toast(e.message, "erreur"); throw e; }
+}
+function modale(html, apres) {
+  $("#modale-corps").innerHTML = html;
+  $("#modale").hidden = false;
+  const premier = $("#modale-corps input, #modale-corps button");
+  if (premier) premier.focus();
+  if (apres) apres($("#modale-corps"));
+}
+function fermerModale() { $("#modale").hidden = true; }
+$("#modale").addEventListener("click", (e) => { if (e.target.id === "modale" || e.target.hasAttribute("data-fermer")) fermerModale(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerModale(); });
+
+function ouvrirChemin(chemin) {
+  if (DEMO) return toast("Démo : ouverture simulée.");
+  return action(() => api("POST", "/api/ouvrir", { chemin }));
+}
+function lienFichier(chemin, libelle) {
+  return `<a class="btn btn-petit" href="/api/telecharger?chemin=${encodeURIComponent(chemin)}" target="_blank" rel="noopener">${esc(libelle)}</a>`;
+}
+
+/* ── Thème ───────────────────────────────────────────────────────────────── */
+function appliquerTheme(t) { if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+try { appliquerTheme(localStorage.getItem("theme")); } catch (_) { /* stockage indisponible */ }
+$("#bouton-theme").addEventListener("click", () => {
+  const sombre = document.documentElement.dataset.theme === "dark" ||
+    (!document.documentElement.dataset.theme && matchMedia("(prefers-color-scheme: dark)").matches);
+  const t = sombre ? "light" : "dark";
+  appliquerTheme(t);
+  try { localStorage.setItem("theme", t); } catch (_) { /* ignoré */ }
+});
+
+/* ── Navigation ──────────────────────────────────────────────────────────── */
+function route() {
+  const [vue, id] = (location.hash.slice(1) || "accueil").split("/");
+  $$(".nav-lien").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
+  clearInterval(S.sondage);
+  if (vue === "rapprochement") return id ? vueSession(id) : vueChoixSession();
+  if (vue === "historique") return vueHistorique();
+  if (vue === "parametres") return vueParametres();
+  if (vue === "aide") return vueAide();
+  return vueAccueil();
+}
+window.addEventListener("hashchange", route);
+
+async function chargerSuggestions() {
+  S.sugg = await api("GET", "/api/suggestions");
+  const remplir = (id, items) => { $(id).innerHTML = items.map((x) => `<option value="${esc(x.v)}">${esc(x.l || "")}</option>`).join(""); };
+  remplir("#dl-comptes", S.sugg.comptes.map((c) => ({ v: c.compte, l: c.libelle })));
+  remplir("#dl-categories", S.sugg.categories.map((v) => ({ v })));
+  remplir("#dl-libelles", S.sugg.libelles.map((v) => ({ v })));
+  remplir("#dl-journaux", S.sugg.journaux.map((v) => ({ v })));
+  remplir("#dl-banques", S.sugg.banques.map((v) => ({ v })));
+}
+
+function bandeauClient(ent) {
+  const logo = ent.logo ? `<img src="${DEMO ? "assets/logo-client-demo.svg" : "/api/entreprise/logo?t=" + Date.now()}" alt="">` : "";
+  $("#client").innerHTML = ent.nom
+    ? `${logo}<div><div class="client-nom">${esc(ent.nom)}</div><div class="muet petit">${esc([ent.ville, ent.pays].filter(Boolean).join(", "))}</div></div>`
+    : `<a href="#parametres" class="btn btn-petit">+ Personnaliser avec l'identité de votre entreprise</a>`;
+}
+
+/* ── Tableau de bord ─────────────────────────────────────────────────────── */
+async function vueAccueil() {
+  const info = await api("GET", "/api/etat");
+  S.info = info;
+  $("#version").textContent = "v" + info.version;
+  bandeauClient(info.entreprise);
+  const t = info.tache;
+  const parDossier = (d) => info.fichiers.filter((f) => f.dossier === d);
+  const zone = (cote, titre, ico, chemin) => {
+    const fs = parDossier(cote);
+    return `<section class="depot" data-cote="${cote}" aria-label="${esc(titre)}">
+      <div class="depot-tete"><div class="depot-titre">${ico} ${esc(titre)} <span class="badge">${fs.length}</span></div>
+        <div class="ligne"><label class="btn btn-petit">+ Ajouter<input type="file" multiple hidden data-depot="${cote}" accept=".pdf,.csv,.xlsx,.xlsm,.ofx,.txt"></label>
+        <button class="btn btn-petit" data-ouvrir="${esc(chemin)}" type="button">Ouvrir le dossier</button></div></div>
+      ${fs.length ? fs.map((f) => `<div class="fichier"><span class="badge">${esc(f.nom.split(".").pop().toUpperCase())}</span><div>
+          <div class="fichier-nom" title="${esc(f.nom)}">${esc(f.nom)}</div>
+          <div class="fichier-info">${f.lu ? f.documents.map((d) => `${d.cote === "banque" ? "Relevé" : "Extrait comptable"} ${esc(d.compte)} · ${fdate(d.debut)} → ${fdate(d.fin)} · ${d.lignes} lignes${d.methode === "pdf-ocr" ? " · OCR" : ""}`).join(" — ") || "Aucun tableau reconnu" : "Pas encore lu"}</div></div>
+          <button class="btn btn-petit btn-danger" title="Retirer ce fichier" data-retirer="${esc(f.chemin)}" type="button">✕</button></div>`).join("")
+        : `<div class="depot-vide">Glissez-déposez vos fichiers ici<br><span class="petit">PDF (même scanné), Excel, CSV, OFX</span></div>`}
+    </section>`;
+  };
+  const enCours = t.en_cours;
+  const pct = t.total ? Math.round((100 * t.avance) / t.total) : 8;
+  $("#vue").innerHTML = `
+    ${DEMO ? `<div class="demo-bandeau">Démonstration en ligne sur données fictives — l'application réelle s'installe sur votre poste et ne transmet aucune donnée.</div>` : ""}
+    <div class="hero">
+      <div><h1>Rapprochement bancaire automatique</h1>
+        <p>Déposez le relevé de la banque et l'extrait du compte banque de votre comptabilité : Facil_Rappro lit, contrôle, pointe, explique les écarts et prépare les écritures. Vous vérifiez, vous validez.</p>
+        <div class="etapes"><span><b>1</b>Déposer</span><span><b>2</b>Vérifier</span><span><b>3</b>Valider</span></div></div>
+      <div>
+        <button class="btn btn-principal btn-grand" id="lancer" type="button" ${enCours || !info.fichiers.length ? "disabled" : ""}>
+          ${enCours ? `<span class="chargement"></span> Analyse en cours…` : "▶ Lancer le rapprochement"}</button>
+        ${enCours ? `<div class="petit" style="margin-top:8px">${esc(t.message)}</div><div class="progression"><div style="width:${pct}%"></div></div>` : ""}
+        ${t.erreur ? `<div class="petit" style="margin-top:8px;color:#FECDCA">Erreur : ${esc(t.erreur)}</div>` : ""}
+      </div>
+    </div>
+    <div class="grille g2">
+      ${zone("banque", "Relevés bancaires", "", info.dossiers.banque)}
+      ${zone("compta", "Extraits comptables", "", info.dossiers.compta)}
+    </div>
+    <div class="carte mt">
+      <div class="ligne espace"><h2 style="margin:0">Rapprochements en cours</h2><span class="muet petit">${info.valides} rapprochement(s) validé(s) · <a href="#historique">historique</a></span></div>
+      ${info.brouillons.length ? `<div class="tableau-cadre mt"><table><thead><tr><th>Compte</th><th>Période</th><th>Fichiers</th><th>Créé le</th><th></th></tr></thead><tbody>
+        ${info.brouillons.map((b) => `<tr><td><b>${esc(b.intitule)}</b></td><td>${fdate(b.debut)} → ${fdate(b.fin)}</td>
+          <td class="petit muet">${b.fichiers.map((f) => esc(f.split(/[\\/]/).pop())).join("<br>")}</td><td>${fdate(b.cree_le)}</td>
+          <td class="num"><a class="btn btn-principal btn-petit" href="#rapprochement/${b.id}">Ouvrir</a>
+          <button class="btn btn-petit btn-danger" data-suppr="${b.id}" type="button" title="Abandonner ce brouillon">✕</button></td></tr>`).join("")}
+        </tbody></table></div>` : `<div class="vide"><div class="gros">⇣</div>Aucun rapprochement en attente. Déposez vos fichiers puis lancez le rapprochement.</div>`}
+    </div>
+    <p class="muet petit mt">Espace de travail : <a href="#" data-ouvrir="${esc(info.racine)}">${esc(info.racine)}</a></p>`;
+
+  $("#lancer").addEventListener("click", lancerAnalyse);
+  $$("[data-ouvrir]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); ouvrirChemin(b.dataset.ouvrir); }));
+  $$("[data-retirer]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Retirer ce fichier du dossier à traiter ?")) return;
+    await action(() => api("DELETE", "/api/fichiers?chemin=" + encodeURIComponent(b.dataset.retirer)), "Fichier retiré");
+    vueAccueil();
+  }));
+  $$("[data-suppr]").forEach((b) => b.addEventListener("click", async () => {
+    if (!confirm("Abandonner ce rapprochement en cours ? Les fichiers restent dans les dossiers.")) return;
+    await action(() => api("DELETE", "/api/sessions/" + b.dataset.suppr));
+    vueAccueil();
+  }));
+  $$("[data-depot]").forEach((inp) => inp.addEventListener("change", () => deposer(inp.dataset.depot, inp.files)));
+  $$(".depot").forEach((z) => {
+    z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("survol"); });
+    z.addEventListener("dragleave", () => z.classList.remove("survol"));
+    z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("survol"); deposer(z.dataset.cote, e.dataTransfer.files); });
+  });
+
+  // Automatique : de nouveaux fichiers non lus déclenchent l'analyse sans clic.
+  const nonLus = info.fichiers.some((f) => !f.lu);
+  if (!enCours && nonLus && !S.autoLance && !DEMO) { S.autoLance = true; return lancerAnalyse(); }
+  if (enCours) { S.sondage = setInterval(suivreTache, 1200); }
+  else { S.sondage = setInterval(surveillerDossiers, 5000); }
+}
+
+async function deposer(cote, fichiers) {
+  if (!fichiers || !fichiers.length) return;
+  const fd = new FormData();
+  fd.append("cote", cote);
+  [...fichiers].forEach((f) => fd.append("fichiers", f));
+  await action(() => api("POST", "/api/depot", fd), `${fichiers.length} fichier(s) déposé(s)`);
+  S.autoLance = false;
+  vueAccueil();
+}
+
+async function surveillerDossiers() {
+  if (!location.hash.startsWith("#accueil") && location.hash) return;
+  const info = await api("GET", "/api/etat");
+  const signature = (i) => i.fichiers.map((f) => f.chemin + f.taille).join("|");
+  if (S.info && signature(info) !== signature(S.info)) { S.autoLance = false; vueAccueil(); }
+}
+
+async function lancerAnalyse() {
+  await action(() => api("POST", "/api/analyser"));
+  S.avantAnalyse = new Set((S.info?.brouillons || []).map((b) => b.id));
+  vueAccueil();
+}
+
+async function suivreTache() {
+  const t = await api("GET", "/api/tache");
+  if (t.en_cours) {
+    const bar = $(".progression > div");
+    if (bar && t.total) bar.style.width = Math.round((100 * t.avance) / t.total) + "%";
+    const msg = $(".hero .petit");
+    if (msg) msg.textContent = t.message;
+    return;
+  }
+  clearInterval(S.sondage);
+  if (t.erreur) toast("Analyse : " + t.erreur, "erreur");
+  const r = t.resultat || {};
+  (r.erreurs || []).forEach((e) => toast(`${e.fichier} : ${e.erreur}`, "erreur"));
+  (r.orphelins || []).forEach((o) => toast(`${o.fichier} : ${o.cote === "banque" ? "relevé sans extrait comptable correspondant" : "extrait comptable sans relevé correspondant"}`));
+  const nouvelles = (r.sessions || []).filter((id) => !(S.avantAnalyse || new Set()).has(id));
+  if ((r.sessions || []).length === 1) { location.hash = "#rapprochement/" + r.sessions[0]; return; }
+  if (nouvelles.length) toast(`${nouvelles.length} rapprochement(s) prêt(s) à vérifier`, "ok");
+  vueAccueil();
+}
+
+async function vueChoixSession() {
+  const info = await api("GET", "/api/etat");
+  if (info.brouillons.length === 1) { location.hash = "#rapprochement/" + info.brouillons[0].id; return; }
+  if (!info.brouillons.length) {
+    $("#vue").innerHTML = `<div class="vide carte"><div class="gros">⇄</div>Aucun rapprochement en cours.<br><a class="btn btn-principal mt" href="#accueil">Déposer des fichiers</a></div>`;
+    return;
+  }
+  location.hash = "#accueil";
+}
+
+/* ── Rapprochement ───────────────────────────────────────────────────────── */
+async function vueSession(id, garderOnglet) {
+  if (S.sid !== id) { S.selB.clear(); S.selC.clear(); S.selEcarts.clear(); if (!garderOnglet) S.onglet = "synthese"; }
+  S.sid = id;
+  try { S.vue = await api("GET", "/api/sessions/" + id); } catch (e) {
+    $("#vue").innerHTML = `<div class="vide carte">Rapprochement introuvable. <a href="#accueil">Retour</a></div>`; return;
+  }
+  if (!S.sugg) await chargerSuggestions();
+  bandeauClient(S.vue.entreprise);
+  rendreSession();
+}
+
+function rendreSession() {
+  const v = S.vue, s = v.session, e = v.etat;
+  const valide = s.statut === "valide";
+  const nbEcarts = e.nb_non_pointees_banque + e.nb_non_pointees_compta;
+  const alertes = v.controles.filter((c) => c.statut === "alerte" || c.statut === "erreur").length;
+  const st = { equilibre: ["ok", "✓", "Équilibré"], arrondi: ["ok", "≈", "Équilibré à l'arrondi près"], ecart: ["erreur", "!", "Écart à justifier"] }[e.statut];
+  $("#vue").innerHTML = `
+    <div class="ligne espace">
+      <div><h1>${esc(s.compte.intitule || "Compte " + s.banque.numero_compte)}</h1>
+        <div class="muet">Compte comptable <b>${esc(s.compte.compte_comptable || s.compta.numero_compte)}</b> · du <b>${fdate(s.debut)}</b> au <b>${fdate(s.fin)}</b> · ${esc(devise())}
+        ${valide ? ` · <span class="badge ok">Validé le ${fdate(s.valide_le)}</span>` : ` · <span class="badge info">Brouillon</span>`}</div></div>
+      <div class="ligne">
+        <a class="btn" href="${DEMO ? "#" : `/api/sessions/${s.id}/apercu.pdf`}" target="_blank" rel="noopener" id="apercu">Aperçu PDF</a>
+        ${valide ? "" : `<button class="btn btn-principal btn-grand" id="valider" type="button">✓ Valider et générer</button>`}
+      </div>
+    </div>
+    <div class="grille g4 mt">
+      <div class="carte kpi"><span class="kpi-lib">Solde banque</span><span class="kpi-val">${fmt(e.banque.solde)}</span><span class="muet petit">relevé au ${fdate(s.fin)}</span></div>
+      <div class="carte kpi"><span class="kpi-lib">Solde comptable</span><span class="kpi-val">${fmt(e.compta.solde)}</span><span class="muet petit">grand livre au ${fdate(s.fin)}</span></div>
+      <div class="carte kpi"><span class="kpi-lib">Pointage</span><span class="kpi-val">${e.nb_pointages} <span class="muet petit">corresp.</span></span><span class="muet petit">${nbEcarts} opération(s) non rapprochée(s)</span></div>
+      <div class="carte kpi"><span class="kpi-lib">Écart final</span><span class="kpi-val ${e.statut === "ecart" ? "neg" : ""}">${fmt(e.ecart, 2)}</span><span class="badge ${st[0]}">${st[1]} ${st[2]}</span></div>
+    </div>
+    <div class="onglets" role="tablist">
+      ${[["synthese", "Synthèse", alertes ? `<span class="badge alerte">${alertes}</span>` : ""],
+         ["ecarts", "Écarts à traiter", nbEcarts ? `<span class="badge">${nbEcarts}</span>` : ""],
+         ["pointage", "Pointage", ""], ["ecritures", "Écritures à passer", v.ecritures.length ? `<span class="badge ok">${v.ecritures.length}</span>` : ""],
+         ["sources", "Données lues", ""], ["journal", "Journal", ""]]
+        .map(([k, l, b]) => `<button class="onglet ${S.onglet === k ? "actif" : ""}" data-onglet="${k}" role="tab" type="button">${l}${b}</button>`).join("")}
+    </div>
+    <div id="onglet"></div>`;
+  $$("[data-onglet]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.onglet; rendreSession(); }));
+  if ($("#valider")) $("#valider").addEventListener("click", dialogueValidation);
+  if (DEMO) $("#apercu").addEventListener("click", (ev) => { ev.preventDefault(); toast("Démo : l'aperçu PDF est généré par l'application installée."); });
+  ({ synthese: ongletSynthese, ecarts: ongletEcarts, pointage: ongletPointage, ecritures: ongletEcritures,
+     sources: ongletSources, journal: ongletJournal })[S.onglet]();
+}
+
+async function majVue(promesse, msg) {
+  const v = await action(() => promesse, msg);
+  if (v && v.session) { S.vue = v; rendreSession(); }
+  chargerSuggestions();
+}
+
+function ongletSynthese() {
+  const v = S.vue, s = v.session, e = v.etat;
+  const st = { equilibre: "ok", arrondi: "ok", ecart: "erreur" }[e.statut];
+  const ligneAj = (a) => `<div class="etat-ligne"><div>${esc(a.categorie || a.libelle)}<div class="muet">${fdate(a.date)} · ${esc(a.libelle)}</div></div><div class="num ${a.flux < 0 ? "neg" : ""}">${fmt(a.flux)}</div></div>`;
+  const c1 = v.controles.find((c) => c.code === "C1");
+  const prec = s.precedent || {};
+  $("#onglet").innerHTML = `
+    <div class="statut-bandeau ${st}"><span class="gros">${e.statut === "ecart" ? "⚠" : "✓"}</span>
+      <div>${e.statut === "equilibre" ? "Rapprochement équilibré : le solde comptable rapproché est égal au solde bancaire rapproché." :
+        e.statut === "arrondi" ? `Équilibré à l'arrondi près (écart de ${fmt(e.ecart, 2)} ${esc(devise())}).` :
+        `Écart de ${fmt(e.ecart)} ${esc(devise())} à justifier : voir l'onglet « Écarts à traiter » ou « Pointage ».`}</div></div>
+    <div class="etat mt carte" style="padding:0">
+      <div><h3>Comptabilité — compte ${esc(s.compte.compte_comptable || s.compta.numero_compte)}</h3>
+        <div class="etat-ligne"><b>Solde au ${fdate(s.fin)}</b><b class="num">${fmt(e.compta.solde)}</b></div>
+        ${e.compta.ajustements.length || e.compta.a_justifier.length ? "" : `<div class="muet petit">Aucun ajustement</div>`}
+        ${e.compta.ajustements.map(ligneAj).join("")}${e.compta.a_justifier.map(ligneAj).join("")}
+        <div class="etat-ligne fort"><span>Solde rapproché</span><span class="num">${fmt(e.compta.solde_rapproche)}</span></div></div>
+      <div><h3>Banque — relevé ${esc(s.banque.numero_compte)}</h3>
+        <div class="etat-ligne"><b>Solde au ${fdate(s.fin)}</b><b class="num">${fmt(e.banque.solde)}</b></div>
+        ${e.banque.ajustements.length ? "" : `<div class="muet petit">Aucun suspens</div>`}
+        ${e.banque.ajustements.map(ligneAj).join("")}
+        <div class="etat-ligne fort"><span>Solde rapproché</span><span class="num">${fmt(e.banque.solde_rapproche)}</span></div></div>
+    </div>
+    <div class="grille g2 mt">
+      <div class="carte explication"><h2>Analyse de l'expert</h2>${v.explication.map((p) => `<p>${esc(p)}</p>`).join("")}</div>
+      <div class="carte"><h2>Contrôles</h2>${v.controles.map((c) => `<div class="controle"><span class="controle-ico ${c.statut}">${{ ok: "✓", alerte: "!", erreur: "✕", info: "i" }[c.statut]}</span>
+        <div><b>${esc(c.titre)}</b><div class="muet petit">${esc(c.message)}</div></div></div>`).join("")}</div>
+    </div>
+    <div class="grille g2 mt">
+      <details class="carte" ${c1 && c1.statut === "info" ? "open" : ""}><summary><b>Rapprochement précédent</b> <span class="muet petit">— active le contrôle de continuité des soldes</span></summary>
+        <form id="f-prec" class="grille g3 mt">
+          <div class="champ"><label for="p-fin">Arrêté au</label><input id="p-fin" type="date" value="${esc((prec.fin || "").slice(0, 10))}"></div>
+          <div class="champ"><label for="p-b">Solde banque rapproché</label><input id="p-b" type="text" inputmode="decimal" value="${esc(prec.solde_banque ?? "")}" placeholder="ex. 5 250 000"></div>
+          <div class="champ"><label for="p-c">Solde comptable</label><input id="p-c" type="text" inputmode="decimal" value="${esc(prec.solde_compta ?? "")}" placeholder="ex. 5 249 999,57"></div>
+          <div><button class="btn btn-principal" type="submit">Enregistrer</button></div>
+        </form>
+        <p class="muet petit">Après votre première validation, ces soldes sont repris automatiquement d'une période à l'autre.</p></details>
+      <details class="carte"><summary><b>Compte rapproché</b> <span class="muet petit">— mémorisé pour les prochaines fois</span></summary>
+        <form id="f-compte" class="grille g2 mt">
+          <div class="champ"><label for="c-int">Intitulé</label><input id="c-int" type="text" value="${esc(s.compte.intitule)}"></div>
+          <div class="champ"><label for="c-bq">Banque</label><input id="c-bq" type="text" list="dl-banques" value="${esc(s.compte.banque)}"></div>
+          <div class="champ"><label for="c-cc">Compte comptable</label><input id="c-cc" type="text" list="dl-comptes" value="${esc(s.compte.compte_comptable)}"></div>
+          <div class="champ"><label for="c-j">Journal de banque</label><input id="c-j" type="text" list="dl-journaux" value="${esc(s.compte.journal)}"></div>
+          <div class="champ"><label for="c-dev">Devise</label><input id="c-dev" type="text" value="${esc(s.compte.devise)}"></div>
+          <div class="champ" style="justify-content:end"><button class="btn btn-principal" type="submit">Enregistrer</button></div>
+        </form></details>
+    </div>`;
+  $("#f-prec").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    majVue(api("POST", `/api/sessions/${s.id}/precedent`, { fin: $("#p-fin").value, solde_banque: $("#p-b").value, solde_compta: $("#p-c").value }), "Rapprochement précédent enregistré");
+  });
+  $("#f-compte").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    majVue(api("POST", `/api/sessions/${s.id}/compte`, { intitule: $("#c-int").value, banque: $("#c-bq").value,
+      compte_comptable: $("#c-cc").value, journal: $("#c-j").value, devise: $("#c-dev").value }), "Compte enregistré");
+  });
+}
+
+function lignesNonPointees() {
+  const s = S.vue.session;
+  const pointes = new Set(s.pointages.flatMap((p) => [...p.banque, ...p.compta]));
+  return [...s.banque.lignes, ...s.compta.lignes].filter((l) => !pointes.has(l.id));
+}
+
+function ongletEcarts() {
+  const s = S.vue.session;
+  const lignes = lignesNonPointees();
+  const valide = s.statut === "valide";
+  if (!lignes.length) {
+    $("#onglet").innerHTML = `<div class="vide carte"><div class="gros">✓</div>Toutes les opérations sont rapprochées.</div>`;
+    return;
+  }
+  const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
+  $("#onglet").innerHTML = `
+    <p class="muet">Chaque opération non rapprochée reçoit une proposition de traitement. Modifiez la catégorie, le compte ou l'action si nécessaire : tout est enregistré immédiatement.</p>
+    ${valide ? "" : `<div class="ligne carte" style="padding:10px 14px;margin-bottom:12px">
+      <b id="nb-sel">0 sélectionnée(s)</b>
+      <input id="m-cat" type="text" list="dl-categories" placeholder="Catégorie" style="max-width:240px">
+      <input id="m-cpt" type="text" list="dl-comptes" placeholder="Compte" style="max-width:120px">
+      <select id="m-act" style="max-width:190px"><option value="">Action…</option>${opt("a_comptabiliser", "À comptabiliser")}${opt("suspens", "Suspens (reporter)")}${opt("ignorer", "Ignorer")}</select>
+      <label class="petit"><input id="m-mem" type="checkbox"> Mémoriser comme règle</label>
+      <button class="btn btn-principal btn-petit" id="m-app" type="button">Appliquer à la sélection</button></div>`}
+    <div class="tableau-cadre"><table><thead><tr>${valide ? "" : `<th><input type="checkbox" id="tout" aria-label="Tout sélectionner"></th>`}<th>Côté</th><th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
+    ${lignes.map((l) => {
+      const c = s.classements[l.id] || {};
+      return `<tr data-id="${l.id}" class="${l.alertes.length ? "alerte-ligne" : ""}">
+        ${valide ? "" : `<td><input type="checkbox" data-sel="${l.id}" ${S.selEcarts.has(l.id) ? "checked" : ""} aria-label="Sélectionner"></td>`}
+        <td><span class="badge ${l.cote === "banque" ? "info" : ""}">${l.cote === "banque" ? "Banque" : "Compta"}</span></td>
+        <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)}${c.ancien ? ` <span class="badge alerte">ancien</span>` : ""}</td>
+        <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
+        <td><input type="text" list="dl-categories" data-champ="categorie" value="${esc(c.categorie)}" ${valide ? "disabled" : ""}></td>
+        <td style="width:110px"><input type="text" list="dl-comptes" data-champ="compte" value="${esc(c.compte)}" ${valide ? "disabled" : ""}></td>
+        <td style="width:180px"><select data-champ="action" ${valide ? "disabled" : ""}>${opt("a_comptabiliser", "À comptabiliser", c.action)}${opt("suspens", "Suspens (reporter)", c.action)}${opt("ignorer", "Ignorer", c.action)}</select></td></tr>`;
+    }).join("")}</tbody></table></div>`;
+  if (valide) return;
+  const majNb = () => { $("#nb-sel").textContent = `${S.selEcarts.size} sélectionnée(s)`; };
+  $$("[data-sel]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? S.selEcarts.add(cb.dataset.sel) : S.selEcarts.delete(cb.dataset.sel); majNb(); }));
+  $("#tout").addEventListener("change", (ev) => { $$("[data-sel]").forEach((cb) => { cb.checked = ev.target.checked; cb.dispatchEvent(new Event("change")); }); });
+  majNb();
+  $$("[data-champ]").forEach((inp) => inp.addEventListener("change", () => {
+    const id = inp.closest("tr").dataset.id;
+    const corps = { ligne: id, [inp.dataset.champ]: inp.value };
+    if (inp.dataset.champ === "compte") {
+      const cat = S.sugg?.comptes.find((x) => x.compte === inp.value);
+      const champCat = inp.closest("tr").querySelector("[data-champ=categorie]");
+      if (cat && cat.libelle && !champCat.value) corps.categorie = cat.libelle;
+    }
+    majVue(api("POST", `/api/sessions/${S.sid}/classer`, corps), "Enregistré");
+  }));
+  $("#m-app").addEventListener("click", () => {
+    if (!S.selEcarts.size) return toast("Sélectionnez au moins une ligne.");
+    majVue(api("POST", `/api/sessions/${S.sid}/classer`, { lignes: [...S.selEcarts], categorie: $("#m-cat").value || null,
+      compte: $("#m-cpt").value || null, action: $("#m-act").value || null, memoriser: $("#m-mem").checked }), "Traitement appliqué");
+    S.selEcarts.clear();
+  });
+}
+
+function ongletPointage() {
+  const s = S.vue.session;
+  const valide = s.statut === "valide";
+  const groupe = {};
+  s.pointages.forEach((p, i) => [...p.banque, ...p.compta].forEach((id) => { groupe[id] = { p, n: i + 1 }; }));
+  const ref = [...S.selB].map((id) => s.banque.lignes.find((l) => l.id === id)).filter(Boolean);
+  const montantsRef = new Set(ref.map((l) => l.flux));
+  const liste = (cote, lignes) => {
+    const f = S.filtre[cote];
+    const visibles = lignes.filter((l) => f === "toutes" || (f === "libres" ? !groupe[l.id] : !!groupe[l.id]));
+    const sel = cote === "banque" ? S.selB : S.selC;
+    return `<div class="carte" style="padding:12px"><div class="ligne espace"><h2 style="margin:0">${cote === "banque" ? "Banque" : "Comptabilité"}</h2>
+      <div class="filtres">${[["libres", "Non pointées"], ["pointees", "Pointées"], ["toutes", "Toutes"]].map(([k, l]) =>
+        `<button class="puce ${f === k ? "actif" : ""}" data-filtre="${cote}:${k}" type="button">${l}</button>`).join("")}</div></div>
+      <div class="tableau-cadre mt" style="max-height:62vh"><table><thead><tr><th>Date</th><th>Libellé</th><th class="num">Montant</th><th></th></tr></thead><tbody>
+      ${visibles.map((l) => { const g = groupe[l.id]; const sugg = cote === "compta" && !g && montantsRef.has(l.flux);
+        return `<tr data-cote="${cote}" data-id="${l.id}" class="${sel.has(l.id) ? "sel" : ""} ${l.alertes.length ? "alerte-ligne" : ""}" style="${g || valide ? "" : "cursor:pointer"}${sugg ? ";outline:2px solid var(--accent);outline-offset:-2px" : ""}">
+          <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle + (l.piece ? " · " + l.piece : ""))}">${esc(l.libelle)}${l.piece ? `<div class="muet petit">${esc(l.piece)}</div>` : ""}</td>
+          <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
+          <td>${g ? `<span class="badge ${g.p.mode === "manuel" ? "info" : "ok"}" title="${esc(g.p.motif)}">#${g.n}</span>${valide ? "" : ` <button class="btn btn-petit" data-depointer="${g.p.id}" type="button" title="Dépointer">✕</button>`}` : ""}</td></tr>`; }).join("")
+        || `<tr><td colspan="4" class="muet">Aucune ligne</td></tr>`}</tbody></table></div></div>`;
+  };
+  const tot = (set, lignes) => [...set].reduce((a, id) => a + (lignes.find((l) => l.id === id)?.flux || 0), 0);
+  const tb = tot(S.selB, s.banque.lignes), tc = tot(S.selC, s.compta.lignes);
+  $("#onglet").innerHTML = `
+    <p class="muet">Sélectionnez une ou plusieurs lignes de chaque côté puis « Pointer ». Les lignes de même montant que votre sélection bancaire sont encadrées. <button class="btn btn-petit" id="relancer" type="button" ${valide ? "disabled" : ""}>↻ Relancer le pointage automatique</button></p>
+    <div class="pointage">${liste("banque", s.banque.lignes)}${liste("compta", s.compta.lignes)}</div>
+    ${valide ? "" : `<div class="barre-pointage"><div class="ligne"><span>Banque : <b>${S.selB.size}</b> ligne(s) · <b class="num">${fmt(tb)}</b></span>
+      <span>Compta : <b>${S.selC.size}</b> ligne(s) · <b class="num">${fmt(tc)}</b></span>
+      <span>Différence : <b class="num ${Math.abs(tb - tc) > 0.001 ? "neg" : ""}">${fmt(tb - tc, 2)}</b></span></div>
+      <div class="ligne"><button class="btn" id="vider" type="button">Effacer la sélection</button>
+      <button class="btn btn-principal" id="pointer" type="button" ${S.selB.size && S.selC.size ? "" : "disabled"}>⇄ Pointer</button></div></div>`}`;
+  $$("[data-filtre]").forEach((b) => b.addEventListener("click", () => { const [c, k] = b.dataset.filtre.split(":"); S.filtre[c] = k; ongletPointage(); }));
+  $$("[data-depointer]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); majVue(api("DELETE", `/api/sessions/${S.sid}/pointages/${b.dataset.depointer}`), "Dépointé"); }));
+  if (!valide) {
+    $$("tr[data-id]").forEach((tr) => tr.addEventListener("click", () => {
+      if (groupe[tr.dataset.id]) return;
+      const set = tr.dataset.cote === "banque" ? S.selB : S.selC;
+      set.has(tr.dataset.id) ? set.delete(tr.dataset.id) : set.add(tr.dataset.id);
+      ongletPointage();
+    }));
+    $("#vider").addEventListener("click", () => { S.selB.clear(); S.selC.clear(); ongletPointage(); });
+    $("#pointer").addEventListener("click", async () => {
+      await majVue(api("POST", `/api/sessions/${S.sid}/pointer`, { banque: [...S.selB], compta: [...S.selC] }), "Pointage enregistré");
+      S.selB.clear(); S.selC.clear(); if (S.onglet === "pointage") ongletPointage();
+    });
+  }
+  $("#relancer").addEventListener("click", () => majVue(api("POST", `/api/sessions/${S.sid}/relancer`), "Pointage automatique relancé"));
+}
+
+function ongletEcritures() {
+  const v = S.vue;
+  if (!v.ecritures.length) {
+    $("#onglet").innerHTML = `<div class="vide carte"><div class="gros">✓</div>Aucune écriture à passer.</div>`;
+    return;
+  }
+  let td = 0, tc = 0;
+  $("#onglet").innerHTML = `<p class="muet">Écritures proposées pour régulariser votre comptabilité. À la validation, elles sont exportées dans le rapport et dans un fichier CSV prêt à importer.</p>
+    <div class="tableau-cadre"><table><thead><tr><th>Date</th><th>Journal</th><th>Compte</th><th>Libellé</th><th class="num">Débit</th><th class="num">Crédit</th><th>Détail</th></tr></thead><tbody>
+    ${v.ecritures.map((x) => x.mouvements.map((m, i) => { td += Number(m.debit || 0); tc += Number(m.credit || 0);
+      return `<tr><td>${fdate(x.date)}</td><td>${esc(x.journal)}</td><td><b>${esc(m.compte)}</b></td><td>${esc(m.libelle)}</td>
+      <td class="num">${m.debit ? fmt(m.debit) : ""}</td><td class="num">${m.credit ? fmt(m.credit) : ""}</td>
+      <td class="muet petit">${i === 0 ? `${x.detail.length} opération(s) : ${x.detail.map((d) => fmt(d.montant)).join(" + ")}` : ""}</td></tr>`; }).join("")).join("")}
+    <tr class="total"><td colspan="4">Total</td><td class="num">${fmt(td)}</td><td class="num">${fmt(tc)}</td><td></td></tr></tbody></table></div>`;
+}
+
+function ongletSources() {
+  const s = S.vue.session;
+  const table = (r, titre) => `<div class="carte mt"><div class="ligne espace"><h2 style="margin:0">${titre}</h2>
+    <span class="muet petit">${esc(r.fichier.split(/[\\/]/).pop())} · ${esc(r.methode)} · ouverture ${fmt(r.solde_ouverture)} · clôture ${fmt(r.solde_cloture)}</span></div>
+    ${r.alertes.map((a) => `<div class="badge alerte mt">${esc(a)}</div>`).join(" ")}
+    <div class="tableau-cadre mt" style="max-height:50vh"><table><thead><tr><th>Réf.</th><th>Date</th><th>Valeur</th><th>Libellé</th><th>Pièce / réf.</th><th class="num">Débit</th><th class="num">Crédit</th><th class="num">Solde</th><th>Lecture</th></tr></thead><tbody>
+    ${r.lignes.map((l) => `<tr class="${l.alertes.length ? "alerte-ligne" : ""}"><td class="muet">${l.id}</td><td>${fdate(l.date)}</td><td>${fdate(l.date_valeur)}</td>
+      <td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)}</td><td class="petit">${esc([l.piece, l.reference].filter(Boolean).join(" · "))}</td>
+      <td class="num">${l.debit ? fmt(l.debit) : ""}</td><td class="num">${l.credit ? fmt(l.credit) : ""}</td><td class="num">${fmt(l.solde)}</td>
+      <td class="petit">${l.alertes.length ? `<span class="badge alerte" title="${esc(l.alertes.join("; "))}">à vérifier</span>` : `<span class="badge ok">${Math.round(l.confiance * 100)} %</span>`}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+  $("#onglet").innerHTML = `<p class="muet">Données telles que lues dans vos fichiers, après contrôle par la continuité du solde. Les lignes corrigées sont repérées en orange.</p>` +
+    table(s.banque, "Relevé bancaire") + table(s.compta, "Extrait comptable");
+}
+
+function ongletJournal() {
+  const s = S.vue.session;
+  $("#onglet").innerHTML = `<div class="carte"><h2>Journal d'audit</h2><div class="tableau-cadre"><table><thead><tr><th>Quand</th><th>Action</th><th>Détails</th></tr></thead><tbody>
+    ${s.journal.slice().reverse().map((j) => `<tr><td>${esc(j.quand.replace("T", " "))}</td><td><b>${esc(j.action)}</b></td>
+    <td class="petit muet">${esc(Object.entries(j).filter(([k]) => !["quand", "action"].includes(k)).map(([k, v]) => `${k} : ${Array.isArray(v) ? v.join(", ") : v}`).join(" · "))}</td></tr>`).join("")}
+    </tbody></table></div></div>`;
+}
+
+function dialogueValidation() {
+  const v = S.vue, e = v.etat;
+  const erreurs = v.controles.filter((c) => c.statut === "erreur");
+  modale(`<h2 id="modale-titre">Valider le rapprochement</h2>
+    <p class="muet">Facil_Rappro va générer l'état de rapprochement (PDF), le classeur de travail (Excel) et le fichier d'écritures (CSV), puis ranger les pièces sources dans le dossier des rapprochements traités.</p>
+    ${erreurs.length ? `<div class="statut-bandeau erreur">${erreurs.length} contrôle(s) en anomalie : ${erreurs.map((c) => esc(c.titre)).join(", ")}.</div>` : ""}
+    <div class="grille mt">
+      <div class="champ"><label for="v-user">Validé par</label><input id="v-user" type="text" value="${esc(v.entreprise.utilisateur || "")}" placeholder="Nom et fonction"></div>
+      <div class="champ"><label for="v-note">Commentaire (facultatif)</label><textarea id="v-note">${esc(v.session.note || "")}</textarea></div>
+      ${e.statut === "ecart" || erreurs.length ? `<label><input type="checkbox" id="v-force"> Je valide en connaissance de cause malgré les anomalies.</label>` : ""}
+    </div>
+    <div class="ligne mt" style="justify-content:flex-end"><button class="btn" data-fermer type="button">Annuler</button>
+    <button class="btn btn-principal" id="v-ok" type="button">✓ Valider et générer</button></div>`, (m) => {
+    $("#v-ok", m).addEventListener("click", async () => {
+      if ($("#v-force", m) && !$("#v-force", m).checked) return toast("Cochez la case de confirmation pour valider malgré les anomalies.", "erreur");
+      $("#v-ok", m).disabled = true;
+      $("#v-ok", m).innerHTML = `<span class="chargement"></span> Génération…`;
+      try {
+        if ($("#v-note", m).value) await api("POST", `/api/sessions/${S.sid}/note`, { note: $("#v-note", m).value });
+        const r = await api("POST", `/api/sessions/${S.sid}/valider`, { utilisateur: $("#v-user", m).value, forcer: !!($("#v-force", m) && $("#v-force", m).checked) });
+        resultatValidation(r);
+      } catch (err) { toast(err.message, "erreur"); $("#v-ok", m).disabled = false; $("#v-ok", m).textContent = "✓ Valider et générer"; }
+    });
+  });
+}
+
+function resultatValidation(r) {
+  modale(`<div style="text-align:center"><div style="font-size:30px;width:64px;height:64px;border-radius:50%;background:var(--accent-doux);color:var(--accent-texte);display:inline-grid;place-items:center;font-weight:700">✓</div><h2 id="modale-titre">Rapprochement validé</h2>
+    <p class="muet">Les documents ont été générés et les pièces sources rangées dans :<br><b>${esc(r.dossier)}</b></p></div>
+    <div class="ligne mt" style="justify-content:center">
+      ${lienFichier(r.produits.pdf, "État PDF")}${lienFichier(r.produits.excel, "Classeur Excel")}${lienFichier(r.produits.csv, "Écritures CSV")}
+      <button class="btn btn-principal" id="r-dossier" type="button">Ouvrir le dossier</button></div>
+    <div class="ligne mt" style="justify-content:center"><a class="btn" href="#accueil" data-fermer>Retour au tableau de bord</a></div>`, (m) => {
+    $("#r-dossier", m).addEventListener("click", () => ouvrirChemin(r.dossier));
+  });
+  vueSession(S.sid, true);
+}
+
+/* ── Historique ──────────────────────────────────────────────────────────── */
+async function vueHistorique() {
+  const h = await api("GET", "/api/historique");
+  $("#vue").innerHTML = `<h1>Historique</h1><p class="muet">Rapprochements validés, classés par compte et par période dans le dossier « 2_TRAITES ».</p>
+    ${h.length ? `<div class="tableau-cadre"><table><thead><tr><th>Compte</th><th>Période</th><th>Validé le</th><th>Par</th><th>Documents</th></tr></thead><tbody>
+    ${h.map((x) => `<tr><td><a href="#rapprochement/${x.id}"><b>${esc(x.intitule)}</b></a></td><td>${fdate(x.debut)} → ${fdate(x.fin)}</td><td>${esc((x.valide_le || "").replace("T", " "))}</td><td>${esc(x.valide_par)}</td>
+      <td class="ligne">${x.produits.pdf ? lienFichier(x.produits.pdf, "PDF") : ""}${x.produits.excel ? lienFichier(x.produits.excel, "Excel") : ""}${x.produits.csv ? lienFichier(x.produits.csv, "CSV") : ""}
+      ${x.dossier ? `<button class="btn btn-petit" data-ouvrir="${esc(x.dossier)}" type="button">Dossier</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+      : `<div class="vide carte"><div class="gros">☰</div>Aucun rapprochement validé pour l'instant.</div>`}`;
+  $$("[data-ouvrir]").forEach((b) => b.addEventListener("click", () => ouvrirChemin(b.dataset.ouvrir)));
+}
+
+/* ── Paramètres ──────────────────────────────────────────────────────────── */
+async function vueParametres() {
+  const [ent, par, comptes] = await Promise.all([api("GET", "/api/entreprise"), api("GET", "/api/parametres"), api("GET", "/api/comptes")]);
+  const ch = (id, lib, val, type = "text", extra = "") => `<div class="champ"><label for="${id}">${lib}</label><input id="${id}" type="${type}" value="${esc(val ?? "")}" ${extra}></div>`;
+  $("#vue").innerHTML = `<h1>Paramètres</h1>
+    <section class="carte mt"><h2>Identité de l'entreprise</h2><p class="muet">Ces informations figurent en tête de tous les rapports.</p>
+      <form id="f-ent" class="grille g3">
+        ${ch("e-nom", "Raison sociale", ent.nom)}${ch("e-adr", "Adresse", ent.adresse)}${ch("e-ville", "Ville", ent.ville)}
+        ${ch("e-pays", "Pays", ent.pays)}${ch("e-tel", "Téléphone", ent.telephone)}${ch("e-mail", "E-mail", ent.email, "email")}
+        ${ch("e-id", "Identifiant fiscal / RCCM", ent.identifiant)}${ch("e-user", "Préparé par (par défaut)", ent.utilisateur)}
+        <div class="champ"><label for="e-coul">Couleur des rapports</label><input id="e-coul" type="color" value="#${esc((ent.couleur || "468C00").replace("#", ""))}" style="height:36px"></div>
+        <div class="champ"><label>Logo</label><div class="ligne">${ent.logo ? `<img class="logo-apercu" src="${DEMO ? "assets/logo-client-demo.svg" : "/api/entreprise/logo?t=" + Date.now()}" alt="Logo">` : `<span class="muet petit">Aucun logo</span>`}
+          <label class="btn btn-petit">Choisir…<input type="file" id="e-logo" accept=".png,.jpg,.jpeg" hidden></label></div></div>
+        <div style="grid-column:1/-1"><button class="btn btn-principal" type="submit">Enregistrer</button></div>
+      </form></section>
+    <section class="carte mt"><h2>Comptes bancaires</h2><p class="muet">Créés automatiquement au premier rapprochement ; complétez-les ici.</p>
+      <div class="tableau-cadre"><table><thead><tr><th>Intitulé</th><th>Banque</th><th>N° bancaire</th><th>Compte comptable</th><th>Journal</th><th>Devise</th><th></th></tr></thead><tbody>
+      ${comptes.map((c) => `<tr data-compte="${esc(c.id)}">${["intitule", "banque", "numero_bancaire", "compte_comptable", "journal", "devise"].map((k) => `<td><input type="text" data-k="${k}" value="${esc(c[k])}"></td>`).join("")}
+        <td class="ligne"><button class="btn btn-petit" data-enr type="button">Enregistrer</button><button class="btn btn-petit btn-danger" data-sup type="button">✕</button></td></tr>`).join("")
+        || `<tr><td colspan="7" class="muet">Aucun compte pour l'instant.</td></tr>`}</tbody></table></div></section>
+    <section class="carte mt"><h2>Règles de classement des écarts</h2><p class="muet">Appliquées dans l'ordre aux opérations bancaires non rapprochées. Le motif est une expression régulière appliquée au libellé simplifié (minuscules, sans espaces ni accents).</p>
+      <div class="tableau-cadre"><table><thead><tr><th>Motif</th><th>Catégorie</th><th>Compte</th><th>Libellé d'écriture</th><th>Sens</th><th>Action</th><th></th></tr></thead><tbody id="regles">
+      ${par.regles.map((r, i) => `<tr data-i="${i}"><td><input type="text" data-k="motif" value="${esc(r.motif)}"></td><td><input type="text" data-k="categorie" list="dl-categories" value="${esc(r.categorie)}"></td>
+        <td style="width:100px"><input type="text" data-k="compte" list="dl-comptes" value="${esc(r.compte)}"></td><td><input type="text" data-k="libelle" value="${esc(r.libelle)}"></td>
+        <td><select data-k="sens">${["tous", "entree", "sortie"].map((x) => `<option ${r.sens === x ? "selected" : ""}>${x}</option>`).join("")}</select></td>
+        <td><select data-k="action">${[["a_comptabiliser", "À comptabiliser"], ["suspens", "Suspens"], ["ignorer", "Ignorer"]].map(([x, l]) => `<option value="${x}" ${r.action === x ? "selected" : ""}>${l}</option>`).join("")}</select></td>
+        <td><button class="btn btn-petit btn-danger" data-sup-regle type="button">✕</button></td></tr>`).join("")}</tbody></table></div>
+      <div class="ligne mt"><button class="btn" id="ajout-regle" type="button">+ Ajouter une règle</button><button class="btn btn-principal" id="enr-regles" type="button">Enregistrer les règles</button>
+      <button class="btn" id="defaut-regles" type="button">Rétablir les règles par défaut</button></div></section>
+    <section class="carte mt"><h2>Tolérances</h2><form id="f-tol" class="grille g4">
+      ${ch("t-fen", "Fenêtre de dates (jours)", par.fenetre_jours, "number", 'min="0" max="120"')}
+      ${ch("t-arr", "Tolérance d'arrondi", par.tolerance_arrondi, "number", 'step="0.01" min="0"')}
+      ${ch("t-comb", "Lignes max. par combinaison", par.taille_max_combinaison, "number", 'min="1" max="6"')}
+      ${ch("t-anc", "Suspens ancien après (jours)", par.jours_suspens_ancien, "number", 'min="1"')}
+      <div><button class="btn btn-principal" type="submit">Enregistrer</button></div></form></section>
+    <section class="carte mt"><h2>À propos et mises à jour</h2><div class="ligne"><img src="assets/logo-facil.png" alt="FACIL" style="height:40px">
+      <div><b>Facil_Rappro</b> <span id="ver-ap"></span><div class="muet petit">Éditeur : FACIL — Emac SAH · Traitement 100 % local, aucune télémétrie.</div></div>
+      <button class="btn" id="verif-maj" type="button">Rechercher une mise à jour</button><span id="etat-maj" class="muet petit"></span></div></section>`;
+
+  $("#ver-ap").textContent = $("#version").textContent;
+  $("#f-ent").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const e2 = await action(() => api("PUT", "/api/entreprise", { nom: $("#e-nom").value, adresse: $("#e-adr").value, ville: $("#e-ville").value,
+      pays: $("#e-pays").value, telephone: $("#e-tel").value, email: $("#e-mail").value, identifiant: $("#e-id").value,
+      utilisateur: $("#e-user").value, couleur: $("#e-coul").value.replace("#", "") }), "Identité enregistrée");
+    bandeauClient(e2);
+  });
+  $("#e-logo").addEventListener("change", async (ev) => {
+    const fd = new FormData(); fd.append("fichier", ev.target.files[0]);
+    const e2 = await action(() => api("POST", "/api/entreprise/logo", fd), "Logo enregistré");
+    bandeauClient(e2); vueParametres();
+  });
+  $$("[data-compte]").forEach((tr) => {
+    $("[data-enr]", tr).addEventListener("click", () => {
+      const c = { id: tr.dataset.compte }; $$("[data-k]", tr).forEach((i) => { c[i.dataset.k] = i.value; });
+      action(() => api("PUT", "/api/comptes", c), "Compte enregistré");
+    });
+    $("[data-sup]", tr).addEventListener("click", async () => {
+      if (!confirm("Supprimer ce compte du référentiel ?")) return;
+      await action(() => api("DELETE", "/api/comptes/" + encodeURIComponent(tr.dataset.compte))); vueParametres();
+    });
+  });
+  const lireRegles = () => $$("#regles tr").map((tr) => { const r = {}; $$("[data-k]", tr).forEach((i) => { r[i.dataset.k] = i.value; }); return r; });
+  $$("[data-sup-regle]").forEach((b) => b.addEventListener("click", () => b.closest("tr").remove()));
+  $("#ajout-regle").addEventListener("click", () => {
+    const tr = $("#regles tr").cloneNode(true);
+    $$("input", tr).forEach((i) => { i.value = ""; });
+    $("#regles").prepend(tr);
+    $("[data-sup-regle]", tr).addEventListener("click", () => tr.remove());
+    $("input", tr).focus();
+  });
+  $("#enr-regles").addEventListener("click", () => action(() => api("PUT", "/api/parametres", { regles: lireRegles() }), "Règles enregistrées"));
+  $("#defaut-regles").addEventListener("click", async () => {
+    if (!confirm("Rétablir les règles par défaut ?")) return;
+    await action(() => api("PUT", "/api/parametres", { regles: [] }), "Règles par défaut rétablies"); vueParametres();
+  });
+  $("#f-tol").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    action(() => api("PUT", "/api/parametres", { fenetre_jours: $("#t-fen").value, tolerance_arrondi: $("#t-arr").value,
+      taille_max_combinaison: $("#t-comb").value, jours_suspens_ancien: $("#t-anc").value }), "Tolérances enregistrées");
+  });
+  $("#verif-maj").addEventListener("click", async () => {
+    $("#etat-maj").textContent = "Vérification…";
+    const m = await api("GET", "/api/mise-a-jour");
+    $("#etat-maj").textContent = m.message;
+    if (m.disponible) afficherMaj(m);
+  });
+}
+
+/* ── Aide ────────────────────────────────────────────────────────────────── */
+async function vueAide() {
+  let docExiste = false;
+  try { docExiste = (await fetch(DEMO ? "../documentation/index.html" : "/aide/index.html", { method: "HEAD" })).ok; } catch (_) { /* hors ligne */ }
+  if (docExiste) {
+    $("#vue").innerHTML = `<iframe class="aide" src="${DEMO ? "../documentation/index.html" : "/aide/index.html"}" title="Documentation utilisateur"></iframe>`;
+    return;
+  }
+  $("#vue").innerHTML = `<h1>Aide</h1><div class="grille g3 mt">
+    <div class="carte"><h2>1. Déposer</h2><p>Copiez le relevé bancaire dans <b>RELEVES_BANQUE</b> et l'extrait du compte banque (grand livre) dans <b>EXTRAITS_COMPTABLES</b>, ou glissez-les sur le tableau de bord. Un PDF scanné convient.</p></div>
+    <div class="carte"><h2>2. Vérifier</h2><p>L'analyse démarre seule. Consultez la synthèse, les contrôles et les écarts. Ajustez une catégorie, un compte, ou pointez manuellement deux lignes.</p></div>
+    <div class="carte"><h2>3. Valider</h2><p>« Valider et générer » produit le PDF, l'Excel et le CSV d'écritures, puis range les pièces dans <b>2_TRAITES</b>.</p></div></div>`;
+}
+
+/* ── Mises à jour ────────────────────────────────────────────────────────── */
+function afficherMaj(m) {
+  const z = $("#maj");
+  z.hidden = false;
+  z.innerHTML = `⬆ Version ${esc(m.derniere)} disponible <button class="btn btn-petit" id="maj-inst" type="button">Installer</button>`;
+  $("#maj-inst").addEventListener("click", async () => {
+    const r = await action(() => api("POST", "/api/mise-a-jour/installer"));
+    toast(r.message, r.ok ? "ok" : "");
+  });
+}
+
+/* ── Démarrage ───────────────────────────────────────────────────────────── */
+(async function demarrer() {
+  try {
+    const v = await api("GET", "/api/version");
+    $("#version").textContent = "v" + v.version;
+  } catch (_) { /* ignoré */ }
+  route();
+  if (!DEMO) {
+    setInterval(() => fetch("/api/version").catch(() => {}), 20000); // signe de vie pour le lanceur
+    setTimeout(async () => { try { const m = await api("GET", "/api/mise-a-jour"); if (m.disponible) afficherMaj(m); } catch (_) { /* hors ligne */ } }, 3000);
+  }
+})();

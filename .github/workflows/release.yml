@@ -1,0 +1,79 @@
+name: Release
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      version: {description: "Version (sans v)", required: true}
+permissions:
+  contents: write
+jobs:
+  windows:
+    name: Installateur Windows et extension Claude
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - name: Version
+        id: v
+        shell: pwsh
+        run: |
+          $v = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "${{ inputs.version }}" }
+          $code = Get-Content src/facil_rappro/__init__.py -Raw
+          if ($code -notmatch "__version__ = `"$v`"") { Write-Error "La version du tag ($v) ne correspond pas à __version__"; exit 1 }
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Dépendances
+        run: pip install -e ".[ocr,mcp]" pyinstaller mkdocs-material pillow
+      - name: Tests
+        run: |
+          pip install pytest httpx
+          python tests/fixtures/generer.py
+          pytest --deselect tests/e2e -q
+      - name: Aide intégrée (documentation)
+        run: mkdocs build --strict -d aide
+      - name: Icônes et ressources de version
+        run: |
+          python scripts/preparer_icones.py
+          python scripts/version_info.py
+      - name: PyInstaller
+        run: pyinstaller packaging/facil_rappro.spec --noconfirm --distpath dist --workpath build
+      - name: Test de fumée de l'exécutable
+        shell: pwsh
+        run: |
+          $env:FACIL_RAPPRO_SANS_MAJ = "1"
+          $p = Start-Process dist/Facil_Rappro/Facil_Rappro.exe -ArgumentList "--sans-fenetre","--port","8799","--espace","$env:RUNNER_TEMP\esp" -PassThru
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) { Start-Sleep 1; try { $r = Invoke-RestMethod http://127.0.0.1:8799/api/version; $ok = $true; break } catch {} }
+          Stop-Process $p -Force
+          if (-not $ok) { Write-Error "L'exécutable ne répond pas"; exit 1 }
+          "Version servie : $($r.version)"
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y; }
+          & $iscc "/DVersion=${{ steps.v.outputs.version }}" packaging\installateur.iss
+      - name: Extension Claude (.mcpb)
+        shell: pwsh
+        run: |
+          $d = "build/mcpb"
+          New-Item -ItemType Directory -Force "$d/server" | Out-Null
+          Copy-Item -Recurse dist/Facil_Rappro_MCP/* "$d/server/"
+          (Get-Content packaging/mcpb/manifest.json -Raw).Replace('"version": "1.0.0"', '"version": "${{ steps.v.outputs.version }}"') | Set-Content "$d/manifest.json" -Encoding utf8
+          Copy-Item packaging/mcpb/icon.png "$d/icon.png"
+          Compress-Archive -Path "$d/*" -DestinationPath dist/facil-rappro.zip -Force
+          Move-Item dist/facil-rappro.zip "dist/facil-rappro-${{ steps.v.outputs.version }}.mcpb" -Force
+      - name: Empreintes
+        shell: pwsh
+        run: Get-ChildItem dist/*.exe, dist/*.mcpb | Get-FileHash -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt
+      - name: Publication GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.v.outputs.version }}
+          name: Facil_Rappro ${{ steps.v.outputs.version }}
+          generate_release_notes: true
+          files: |
+            dist/Facil_Rappro_Setup_${{ steps.v.outputs.version }}.exe
+            dist/facil-rappro-${{ steps.v.outputs.version }}.mcpb
+            dist/SHA256SUMS.txt
