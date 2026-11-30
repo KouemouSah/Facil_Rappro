@@ -1,0 +1,26 @@
+/* Charte FACIL appliquée au site Facil_Rappro (remplace les valeurs par défaut d'extra.css).
+   Vert de marque #468C00 (décor, grands chiffres) ; vert texte #326E00 (6,2:1 sur blanc, AA) ;
+   vert nuit #1B4A1F (bandeaux, titres forts). Calcul des teintes dérivées : plugin doc-projet (couleurs.py). */
+:root {
+  --facil-vert: #468C00;
+  --facil-vert-fonce: #326E00;
+  --facil-vert-nuit: #1B4A1F;
+  --facil-vert-clair: #8FCE4A;
+  --facil-vert-voile: #f0f7e9;
+  --facil-vert-pale: #cce3b5;
+  --facil-encre: #1f3d00;
+  --facil-zebre: #f7faf5;
+  --facil-panneau: #f6f8f4;
+  --facil-bordure: #e3e7df;
+  --facil-texte-doux: #5f6a55;
+  --facil-fond-sombre: #12160d;
+  --facil-encre-claire: #ebf3e2;
+}
+[data-md-color-scheme="slate"] {
+  --facil-vert-voile: #29351d;
+  --facil-zebre: #1a1f14;
+  --facil-panneau: #171c12;
+  --facil-bordure: #30362b;
+  --facil-texte-doux: #adb6a5;
+}
+[data-md-color-accent="custom"] { --md-accent-fg-color--transparent: #326e001a; }

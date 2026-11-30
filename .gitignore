@@ -33,3 +33,8 @@ site/
 Thumbs.db
 .vscode/
 .idea/
+
+# ── Construction ──
+aide/
+packaging/version_info.txt
+*.spec.bak

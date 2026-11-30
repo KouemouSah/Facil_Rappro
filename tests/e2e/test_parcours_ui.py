@@ -1,0 +1,93 @@
+"""Test de bout en bout de l'interface (Playwright). Lance l'application réelle sur un espace temporaire.
+
+Par défaut : serveur lancé depuis les sources. Avec FACIL_RAPPRO_URL=http://127.0.0.1:PORT, cible une
+application déjà installée (ex. version Windows installée par Inno Setup).
+"""
+
+from __future__ import annotations
+
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.e2e
+FIX = Path(__file__).parent.parent / "fixtures"
+
+
+def _port():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@pytest.fixture(scope="module")
+def url(tmp_path_factory):
+    externe = os.environ.get("FACIL_RAPPRO_URL")
+    if externe:
+        yield externe.rstrip("/")
+        return
+    esp = tmp_path_factory.mktemp("espace")
+    port = _port()
+    env = {**os.environ, "FACIL_RAPPRO_SANS_MAJ": "1"}
+    proc = subprocess.Popen([sys.executable, "-m", "facil_rappro.launcher", "--sans-fenetre", "--espace", str(esp),
+                             "--port", str(port)], env=env)
+    base = f"http://127.0.0.1:{port}"
+    for _ in range(100):
+        try:
+            urllib.request.urlopen(base + "/api/version", timeout=1)
+            break
+        except Exception:
+            time.sleep(0.2)
+    yield base
+    proc.terminate()
+    proc.wait(10)
+
+
+def test_parcours_utilisateur(page, url):
+    erreurs = []
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    page.goto(url + "/#parametres")
+    page.fill("#e-nom", "DEMO INDUSTRIES SARL")
+    page.fill("#e-ville", "Douala")
+    page.click("#f-ent button[type=submit]")
+    page.wait_for_selector(".client-nom:has-text('DEMO INDUSTRIES SARL')")
+
+    page.goto(url + "/#accueil")
+    page.wait_for_selector(".depot[data-cote=banque]")
+    page.set_input_files("input[data-depot=banque]", str(FIX / "demo_releve_banque.pdf"))
+    page.wait_for_selector(".fichier-nom:has-text('demo_releve_banque.pdf')")
+    page.set_input_files("input[data-depot=compta]", str(FIX / "demo_grand_livre.xlsx"))
+    # Analyse automatique dès le dépôt, puis ouverture directe du rapprochement.
+    page.wait_for_function("location.hash.startsWith('#rapprochement/')", timeout=120_000)
+    page.wait_for_selector(".statut-bandeau")
+    assert "Équilibré" in page.inner_text(".kpi-val + .badge, .badge.ok")
+
+    page.click("[data-onglet=ecarts]")
+    ligne = page.locator("tr", has_text="ORDRE INCONNU")
+    ligne.locator("[data-champ=compte]").fill("4111")
+    ligne.locator("[data-champ=compte]").dispatch_event("change")
+    page.wait_for_selector("text=Enregistré")
+
+    page.click("[data-onglet=ecritures]")
+    page.wait_for_selector("td:has-text('6318')")
+    page.click("[data-onglet=pointage]")
+    page.click(".puce[data-filtre='banque:pointees']")
+    page.locator("[data-depointer]").first.click()
+    page.wait_for_selector("text=Dépointé")
+
+    page.click("#valider")
+    page.fill("#v-user", "Testeur E2E")
+    if page.locator("#v-force").count():
+        page.check("#v-force")
+    page.click("#v-ok")
+    page.wait_for_selector("text=Rapprochement validé", timeout=60_000)
+    page.click("a:has-text('Retour au tableau de bord')")
+    page.goto(url + "/#historique")
+    page.wait_for_selector("td:has-text('Testeur E2E')")
+    assert not erreurs, erreurs

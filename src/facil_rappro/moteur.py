@@ -1,0 +1,633 @@
+"""Moteur de rapprochement : pointage, classement des écarts, état, contrôles, écritures et explications.
+
+Tout est déterministe et local. Aucune donnée ne sort du poste.
+"""
+
+from __future__ import annotations
+
+import itertools
+import re
+import uuid
+from dataclasses import asdict, dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+
+from rapidfuzz import fuzz
+
+from .modeles import ZERO, Ligne, Releve, en_json
+from .texte import compact, fmt_date, fmt_montant, lire_date
+
+MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+DECIMALES = {"XAF": 0, "XOF": 0, "GNF": 0, "JPY": 0}
+
+
+# ── Paramètres ──────────────────────────────────────────────────────────────
+@dataclass
+class Regle:
+    motif: str
+    categorie: str
+    compte: str
+    libelle: str
+    sens: str = "tous"  # tous | entree | sortie
+    action: str = "a_comptabiliser"
+
+    def s_applique(self, ligne: Ligne) -> bool:
+        if self.sens == "entree" and ligne.flux <= 0 or self.sens == "sortie" and ligne.flux >= 0:
+            return False
+        return re.search(self.motif, compact(ligne.libelle + " " + ligne.reference)) is not None
+
+
+REGLES_DEFAUT: list[Regle] = [
+    Regle(r"agio|interetsdeb|interetdeb|intdeb|interetsdebiteurs", "Agios et intérêts débiteurs", "6745", "Agios",
+          "sortie"),
+    Regle(r"frais|comm(?!erc)|commission|extraitdecompte|tenuedecompte|cotisation|abonnement|taxe|tva|timbre|"
+          r"penalit|chequier|carte", "Frais et commissions bancaires", "6318", "Frais bancaires", "sortie"),
+    Regle(r"interet|remuneration", "Intérêts créditeurs", "7712", "Intérêts reçus", "entree"),
+    Regle(r".", "Encaissement à identifier", "4711", "Encaissement à identifier", "entree"),
+    Regle(r".", "Décaissement à identifier", "4711", "Décaissement à identifier", "sortie"),
+]
+
+
+@dataclass
+class Parametres:
+    fenetre_jours: int = 20
+    tolerance_arrondi: Decimal = Decimal("1")
+    taille_max_combinaison: int = 4
+    jours_suspens_ancien: int = 60
+    regles: list[Regle] = field(default_factory=lambda: list(REGLES_DEFAUT))
+
+
+@dataclass
+class Compte:
+    """Référentiel : un compte bancaire et son compte comptable."""
+
+    id: str = ""
+    intitule: str = ""
+    banque: str = ""
+    numero_bancaire: str = ""
+    compte_comptable: str = ""
+    journal: str = ""
+    devise: str = "XAF"
+
+
+# ── Pointage ────────────────────────────────────────────────────────────────
+@dataclass
+class Pointage:
+    id: str
+    banque: list[str]
+    compta: list[str]
+    mode: str  # exact | combinaison | approche | manuel
+    score: float = 100.0
+    ecart: Decimal = ZERO
+    motif: str = ""
+
+
+def _jetons_ref(ligne: Ligne) -> set[str]:
+    brut = (ligne.libelle + " " + ligne.reference + " " + ligne.piece).upper()
+    return {t for t in re.findall(r"[A-Z0-9]{6,}", brut) if re.search(r"\d", t) and re.search(r"[A-Z]", t)}
+
+
+def _sim_ref(a: Ligne, b: Ligne) -> float:
+    ja, jb = _jetons_ref(a), _jetons_ref(b)
+    for x in ja:
+        for y in jb:
+            if x == y or (len(x) >= 8 and (x in y or y in x)) or (len(x) >= 8 and len(y) >= 8 and x[:9] == y[:9]):
+                return 1.0
+    return 0.0
+
+
+def _ecart_jours(a: Ligne, b: Ligne) -> int:
+    dates_a = [d for d in (a.date, a.date_valeur) if d]
+    dates_b = [d for d in (b.date, b.date_valeur) if d]
+    if not dates_a or not dates_b:
+        return 0
+    return min(abs((x - y).days) for x in dates_a for y in dates_b)
+
+
+def _score(b: Ligne, c: Ligne) -> float:
+    jours = _ecart_jours(b, c)
+    sim = fuzz.token_set_ratio(compact(b.libelle), compact(c.libelle + c.reference)) / 100
+    return round(100 - 1.5 * jours + 25 * _sim_ref(b, c) + 10 * sim, 1)
+
+
+def pointer(banque: list[Ligne], compta: list[Ligne], p: Parametres,
+            deja: list[Pointage] | None = None) -> list[Pointage]:
+    """Pointage automatique. Les pointages manuels existants (`deja`) sont conservés."""
+    pointages = list(deja or [])
+    pris_b = {i for pt in pointages for i in pt.banque}
+    pris_c = {i for pt in pointages for i in pt.compta}
+    lb = [b for b in banque if b.id not in pris_b and b.montant > 0]
+    lc = [c for c in compta if c.id not in pris_c and c.montant > 0]
+
+    # 1) Un pour un, montant exact, dans la fenêtre de dates ; meilleur score d'abord.
+    par_flux: dict[Decimal, list[Ligne]] = {}
+    for c in lc:
+        par_flux.setdefault(c.flux, []).append(c)
+    cand = []
+    for b in lb:
+        for c in par_flux.get(b.flux, []):
+            if _ecart_jours(b, c) <= p.fenetre_jours:
+                cand.append((_score(b, c), b.id, c.id))
+    cand.sort(key=lambda t: (-t[0], t[1], t[2]))
+    for score, bid, cid in cand:
+        if bid in pris_b or cid in pris_c:
+            continue
+        pris_b.add(bid)
+        pris_c.add(cid)
+        pointages.append(Pointage(_id(), [bid], [cid], "exact", score, ZERO, "Même montant, dates proches"))
+
+    # 2) Un pour plusieurs (et l'inverse) : sommes de 2 à N lignes dans la fenêtre.
+    for (seul, autres, seul_banque) in ((banque, compta, True), (compta, banque, False)):
+        pris_seul, pris_autres = (pris_b, pris_c) if seul_banque else (pris_c, pris_b)
+        for s in seul:
+            if s.id in pris_seul or s.montant == 0:
+                continue
+            pool = [a for a in autres if a.id not in pris_autres and a.montant > 0
+                    and (a.flux > 0) == (s.flux > 0) and a.montant < s.montant
+                    and _ecart_jours(s, a) <= p.fenetre_jours]
+            pool.sort(key=lambda a: _ecart_jours(s, a))
+            pool = pool[:16]
+            trouve = None
+            for k in range(2, p.taille_max_combinaison + 1):
+                for combo in itertools.combinations(pool, k):
+                    if sum((a.flux for a in combo), ZERO) == s.flux:
+                        trouve = combo
+                        break
+                if trouve:
+                    break
+            if trouve:
+                ids = [a.id for a in trouve]
+                pris_seul.add(s.id)
+                pris_autres.update(ids)
+                pointages.append(Pointage(
+                    _id(), [s.id] if seul_banque else ids, ids if seul_banque else [s.id], "combinaison", 90.0,
+                    ZERO, f"Une ligne pour {len(ids)} lignes de même total"))
+
+    # 3) Montants approchés (écart d'arrondi) : un pour un, dates proches.
+    for b in banque:
+        if b.id in pris_b or b.montant == 0:
+            continue
+        meilleurs = [(abs(b.flux - c.flux), _ecart_jours(b, c), c) for c in compta
+                     if c.id not in pris_c and c.montant > 0 and (c.flux > 0) == (b.flux > 0)
+                     and abs(b.flux - c.flux) <= p.tolerance_arrondi and _ecart_jours(b, c) <= p.fenetre_jours]
+        if meilleurs:
+            ecart, _, c = min(meilleurs, key=lambda t: (t[0], t[1]))
+            pris_b.add(b.id)
+            pris_c.add(c.id)
+            pointages.append(Pointage(_id(), [b.id], [c.id], "approche", 70.0, b.flux - c.flux,
+                                      f"Écart d'arrondi de {ecart}"))
+    return pointages
+
+
+def _id() -> str:
+    return uuid.uuid4().hex[:10]
+
+
+# ── Session de rapprochement ────────────────────────────────────────────────
+@dataclass
+class Session:
+    id: str
+    compte: Compte
+    banque: Releve
+    compta: Releve
+    debut: date | None
+    fin: date | None
+    precedent: dict | None = None  # {fin, solde_banque, solde_compta, suspens_banque[], suspens_compta[]}
+    pointages: list[Pointage] = field(default_factory=list)
+    classements: dict[str, dict] = field(default_factory=dict)  # id ligne → {categorie, compte, libelle, action}
+    journal: list[dict] = field(default_factory=list)
+    statut: str = "brouillon"
+    cree_le: str = field(default_factory=lambda: datetime.now().isoformat(timespec="seconds"))
+    valide_le: str = ""
+    valide_par: str = ""
+    note: str = ""
+
+    # Lignes reportées de la période précédente (suspens non soldés) : ajoutées aux listes, marquées.
+    def lignes_banque(self) -> list[Ligne]:
+        return self.banque.lignes
+
+    def lignes_compta(self) -> list[Ligne]:
+        return self.compta.lignes
+
+    def index(self) -> dict[str, Ligne]:
+        return {ligne.id: ligne for ligne in self.banque.lignes + self.compta.lignes}
+
+    def trace(self, evenement: str, **details) -> None:
+        details = {("traitement" if k == "action" else k): v for k, v in details.items()}
+        self.journal.append({"quand": datetime.now().isoformat(timespec="seconds"), "action": evenement, **details})
+
+
+def nouvelle_session(compte: Compte, banque: Releve, compta: Releve, p: Parametres,
+                     precedent: dict | None = None) -> Session:
+    debut = banque.debut or compta.debut
+    fin = banque.fin or compta.fin
+    s = Session(_id(), compte, banque, compta, debut, fin, precedent)
+    if precedent:
+        for cote, cle in (("banque", "suspens_banque"), ("compta", "suspens_compta")):
+            cible = banque if cote == "banque" else compta
+            for i, brut in enumerate(precedent.get(cle, []), start=1):
+                ligne = ligne_depuis_json(brut)
+                ligne.id = f"R{'B' if cote == 'banque' else 'C'}{i}"
+                ligne.alertes = [*ligne.alertes, "reporté de la période précédente"]
+                cible.lignes.insert(i - 1, ligne)
+    s.pointages = pointer(banque.lignes, compta.lignes, p)
+    classer(s, p)
+    s.trace("rapprochement automatique", pointages=len(s.pointages))
+    return s
+
+
+def non_pointees(s: Session) -> tuple[list[Ligne], list[Ligne]]:
+    pb = {i for pt in s.pointages for i in pt.banque}
+    pc = {i for pt in s.pointages for i in pt.compta}
+    return [b for b in s.banque.lignes if b.id not in pb], [c for c in s.compta.lignes if c.id not in pc]
+
+
+def classer(s: Session, p: Parametres) -> None:
+    """Propose une catégorie, un compte et une action pour chaque ligne non pointée (sans écraser l'utilisateur)."""
+    nb, nc = non_pointees(s)
+    actifs = {ligne.id for ligne in nb + nc}
+    for lid in list(s.classements):
+        if lid not in actifs:
+            del s.classements[lid]
+    flux_compta = {}
+    for c in nc:
+        flux_compta.setdefault(c.flux, []).append(c)
+    for ligne in nb:
+        if ligne.id in s.classements and s.classements[ligne.id].get("manuel"):
+            continue
+        jumelles = flux_compta.get(ligne.flux, [])
+        if jumelles:
+            # Même montant non pointé en comptabilité : ne surtout pas proposer de la comptabiliser (doublon).
+            s.classements[ligne.id] = {"categorie": "Correspondance probable à vérifier", "compte": "", "libelle": "",
+                                       "action": "suspens", "jumelle": [j.id for j in jumelles]}
+            continue
+        regle = next((r for r in p.regles if r.s_applique(ligne)), None)
+        if regle:
+            s.classements[ligne.id] = {"categorie": regle.categorie, "compte": regle.compte,
+                                       "libelle": regle.libelle, "action": regle.action}
+    for ligne in nc:
+        if ligne.id in s.classements and s.classements[ligne.id].get("manuel"):
+            continue
+        ancien = bool(s.fin and ligne.date and (s.fin - ligne.date).days > p.jours_suspens_ancien)
+        categorie = ("Encaissement non encore crédité par la banque" if ligne.flux > 0
+                     else "Paiement non encore débité par la banque")
+        s.classements[ligne.id] = {"categorie": categorie, "compte": "", "libelle": "", "action": "suspens",
+                                   "ancien": ancien}
+
+
+# ── État de rapprochement ───────────────────────────────────────────────────
+def etat(s: Session, p: Parametres) -> dict:
+    nb, nc = non_pointees(s)
+    dec = DECIMALES.get(s.compte.devise or s.banque.devise, 2)
+    b_cloture = s.banque.solde_cloture if s.banque.solde_cloture is not None else ZERO
+    c_cloture = s.compta.solde_cloture if s.compta.solde_cloture is not None else ZERO
+
+    a_passer = [ligne for ligne in nb if s.classements.get(ligne.id, {}).get("action") == "a_comptabiliser"]
+    autres_b = [ligne for ligne in nb if ligne not in a_passer]
+    cote_compta = {
+        "solde": c_cloture,
+        "ajustements": [_ajust(ligne, s) for ligne in a_passer],
+        "a_justifier": [_ajust(ligne, s) for ligne in autres_b],
+    }
+    cote_compta["solde_rapproche"] = c_cloture + sum((ligne.flux for ligne in nb), ZERO)
+    cote_banque = {
+        "solde": b_cloture,
+        "ajustements": [_ajust(ligne, s) for ligne in nc],
+    }
+    cote_banque["solde_rapproche"] = b_cloture + sum((ligne.flux for ligne in nc), ZERO)
+    ecart = cote_compta["solde_rapproche"] - cote_banque["solde_rapproche"]
+    ouverture = None
+    if s.banque.solde_ouverture is not None and s.compta.solde_ouverture is not None:
+        reportes_c = sum((ligne.flux for ligne in s.compta.lignes if ligne.id.startswith("R")), ZERO)
+        reportes_b = sum((ligne.flux for ligne in s.banque.lignes if ligne.id.startswith("R")), ZERO)
+        ouverture = (s.compta.solde_ouverture + reportes_b) - (s.banque.solde_ouverture + reportes_c)
+    if ecart == 0:
+        statut = "equilibre"
+    elif abs(ecart) <= p.tolerance_arrondi:
+        statut = "arrondi"
+    else:
+        statut = "ecart"
+    return {
+        "compta": cote_compta, "banque": cote_banque, "ecart": ecart, "statut": statut,
+        "ecart_ouverture": ouverture, "decimales": dec,
+        "nb_pointages": len(s.pointages), "nb_lignes_banque": len(s.banque.lignes),
+        "nb_lignes_compta": len(s.compta.lignes), "nb_non_pointees_banque": len(nb),
+        "nb_non_pointees_compta": len(nc),
+        "taux_pointage": round(100 * (1 - (len(nb) + len(nc)) / max(1, len(s.banque.lignes) + len(s.compta.lignes))), 1),
+    }
+
+
+def _ajust(ligne: Ligne, s: Session) -> dict:
+    c = s.classements.get(ligne.id, {})
+    return {"id": ligne.id, "date": ligne.date, "libelle": ligne.libelle, "flux": ligne.flux,
+            "categorie": c.get("categorie", ""), "compte": c.get("compte", ""), "action": c.get("action", "")}
+
+
+# ── Écritures à passer ──────────────────────────────────────────────────────
+def libelle_periode(debut: date | None, fin: date | None) -> str:
+    if not debut or not fin:
+        return ""
+    if (debut.year, debut.month) == (fin.year, fin.month):
+        return f"{MOIS_COURTS[fin.month - 1]} {fin:%y}"
+    return f"{MOIS_COURTS[debut.month - 1]}-{MOIS_COURTS[fin.month - 1]} {fin:%y}"
+
+
+def ecritures(s: Session) -> list[dict]:
+    """Regroupe les lignes « à comptabiliser » par compte : une écriture équilibrée par catégorie."""
+    nb, _ = non_pointees(s)
+    groupes: dict[tuple[str, str, str], list[Ligne]] = {}
+    for ligne in nb:
+        c = s.classements.get(ligne.id, {})
+        if c.get("action") != "a_comptabiliser":
+            continue
+        cle = (c.get("compte") or "471", c.get("libelle") or c.get("categorie", ""), c.get("categorie", ""))
+        groupes.setdefault(cle, []).append(ligne)
+    out = []
+    banque = s.compte.compte_comptable or s.compta.numero_compte or "521"
+    periode = libelle_periode(s.debut, s.fin).upper()
+    for (compte, libelle, categorie), lignes in sorted(groupes.items()):
+        total = sum((ligne.flux for ligne in lignes), ZERO)
+        lib = f"{libelle} {periode}".strip().upper()
+        if total < 0:
+            mouvements = [{"compte": compte, "libelle": lib, "debit": -total, "credit": ZERO},
+                          {"compte": banque, "libelle": lib, "debit": ZERO, "credit": -total}]
+        else:
+            mouvements = [{"compte": banque, "libelle": lib, "debit": total, "credit": ZERO},
+                          {"compte": compte, "libelle": lib, "debit": ZERO, "credit": total}]
+        out.append({"date": s.fin, "journal": s.compte.journal, "categorie": categorie, "libelle": lib,
+                    "montant": abs(total), "lignes": [ligne.id for ligne in lignes], "mouvements": mouvements,
+                    "detail": [{"id": ligne.id, "date": ligne.date, "libelle": ligne.libelle, "montant": abs(ligne.flux)}
+                               for ligne in lignes]})
+    return out
+
+
+# ── Contrôles ───────────────────────────────────────────────────────────────
+def controles(s: Session, p: Parametres) -> list[dict]:
+    res: list[dict] = []
+
+    def ajoute(code, titre, statut, message):
+        res.append({"code": code, "titre": titre, "statut": statut, "message": message})
+
+    dec = DECIMALES.get(s.compte.devise or s.banque.devise, 2)
+    f = lambda v: fmt_montant(v, dec)  # noqa: E731
+
+    # C1/C2 : continuité avec l'état précédent validé.
+    if s.precedent:
+        for code, cote, rel, cle in (("C1", "banque", s.banque, "solde_banque"), ("C2", "comptabilité", s.compta, "solde_compta")):
+            attendu = Decimal(str(s.precedent.get(cle))) if s.precedent.get(cle) is not None else None
+            if attendu is None or rel.solde_ouverture is None:
+                ajoute(code, f"Continuité du solde d'ouverture ({cote})", "info", "Solde d'ouverture non comparable.")
+            elif abs(rel.solde_ouverture - attendu) <= Decimal("0.01"):
+                ajoute(code, f"Continuité du solde d'ouverture ({cote})", "ok",
+                       f"Le solde d'ouverture {f(rel.solde_ouverture)} est égal au solde du rapprochement précédent "
+                       f"({fmt_date(lire_date(s.precedent.get('fin')))}).")
+            else:
+                ajoute(code, f"Continuité du solde d'ouverture ({cote})", "erreur",
+                       f"Solde d'ouverture {f(rel.solde_ouverture)} ≠ solde du rapprochement précédent {f(attendu)}.")
+    else:
+        ajoute("C1", "Continuité avec le rapprochement précédent", "info",
+               "Premier rapprochement de ce compte dans Facil_Rappro : saisissez les soldes du dernier état validé "
+               "dans « Rapprochement précédent » pour activer ce contrôle.")
+
+    # C3/C4 : cohérence interne des documents.
+    for code, nom, rel in (("C3", "relevé bancaire", s.banque), ("C4", "extrait comptable", s.compta)):
+        propres = [ligne for ligne in rel.lignes if not ligne.id.startswith("R")]
+        flux = sum((ligne.flux for ligne in propres), ZERO)
+        if rel.solde_ouverture is None or rel.solde_cloture is None:
+            ajoute(code, f"Cohérence du {nom}", "alerte", "Solde d'ouverture ou de clôture introuvable.")
+        elif abs(rel.solde_ouverture + flux - rel.solde_cloture) <= Decimal("0.01"):
+            ajoute(code, f"Cohérence du {nom}", "ok",
+                   f"Ouverture {f(rel.solde_ouverture)} + mouvements {f(flux)} = clôture {f(rel.solde_cloture)}.")
+        else:
+            ajoute(code, f"Cohérence du {nom}", "erreur",
+                   f"Ouverture {f(rel.solde_ouverture)} + mouvements {f(flux)} ≠ clôture {f(rel.solde_cloture)} : "
+                   "une ligne est manquante ou mal lue.")
+        td = sum((ligne.debit for ligne in propres), ZERO)
+        tc = sum((ligne.credit for ligne in propres), ZERO)
+        if rel.total_debit_annonce is not None and rel.total_credit_annonce is not None:
+            ok = abs(td - rel.total_debit_annonce) <= Decimal("0.01") and abs(tc - rel.total_credit_annonce) <= Decimal("0.01")
+            ajoute(code + "b", f"Totaux du {nom}", "ok" if ok else "erreur",
+                   f"Débits {f(td)} / crédits {f(tc)} " + ("conformes aux totaux imprimés." if ok else
+                   f"différents des totaux imprimés ({f(rel.total_debit_annonce)} / {f(rel.total_credit_annonce)})."))
+        corrigees = [ligne for ligne in propres if ligne.alertes]
+        if corrigees:
+            ajoute(code + "c", f"Qualité de lecture du {nom}", "alerte",
+                   f"{len(corrigees)} ligne(s) corrigée(s) ou incertaine(s) : à vérifier (repérées en orange).")
+        elif rel.methode == "pdf-ocr":
+            ajoute(code + "c", f"Qualité de lecture du {nom}", "ok",
+                   "Document scanné lu par OCR ; chaque ligne est confirmée par le solde courant.")
+
+    # C5 : même compte des deux côtés.
+    nb_b = re.sub(r"\D", "", s.banque.numero_compte or "")
+    lien = re.sub(r"\D", "", s.compta.intitule or "")
+    if nb_b and lien and (nb_b in lien or lien in nb_b):
+        ajoute("C5", "Correspondance des comptes", "ok",
+               f"L'extrait comptable {s.compta.numero_compte} se rapporte bien au compte bancaire {s.banque.numero_compte}.")
+    elif s.compte.numero_bancaire or s.compte.compte_comptable:
+        ajoute("C5", "Correspondance des comptes", "ok" if nb_b in (s.compte.numero_bancaire or nb_b) else "alerte",
+               f"Compte {s.compte.intitule or s.compte.numero_bancaire} ↔ {s.compte.compte_comptable}.")
+
+    # C6 : périodes.
+    if s.banque.debut and s.compta.debut and s.banque.fin and s.compta.fin and \
+            (s.banque.debut != s.compta.debut or s.banque.fin != s.compta.fin):
+        ajoute("C6", "Périodes couvertes", "alerte",
+               f"Relevé du {fmt_date(s.banque.debut)} au {fmt_date(s.banque.fin)}, extrait du "
+               f"{fmt_date(s.compta.debut)} au {fmt_date(s.compta.fin)}.")
+    else:
+        ajoute("C6", "Périodes couvertes", "ok", f"Période du {fmt_date(s.debut)} au {fmt_date(s.fin)}.")
+    hors = [ligne for ligne in s.banque.lignes + s.compta.lignes if not ligne.id.startswith("R") and ligne.date
+            and s.debut and s.fin and not (s.debut <= ligne.date <= s.fin)]
+    if hors:
+        ajoute("C6b", "Opérations hors période", "alerte", f"{len(hors)} opération(s) datée(s) hors de la période.")
+
+    # C7 : doublons probables.
+    vus: dict = {}
+    doublons = 0
+    for ligne in s.banque.lignes + s.compta.lignes:
+        cle = (ligne.cote, ligne.date, ligne.flux, compact(ligne.libelle))
+        doublons += cle in vus
+        vus[cle] = 1
+    ajoute("C7", "Doublons", "alerte" if doublons else "ok",
+           f"{doublons} doublon(s) probable(s) à vérifier." if doublons else "Aucun doublon détecté.")
+
+    # C8 : équilibre final.
+    e = etat(s, p)
+    if e["statut"] == "equilibre":
+        ajoute("C8", "Équilibre du rapprochement", "ok", "Le solde comptable rapproché est égal au solde bancaire rapproché.")
+    elif e["statut"] == "arrondi":
+        herite = e["ecart_ouverture"] is not None and abs(e["ecart_ouverture"] - e["ecart"]) <= Decimal("0.01")
+        ajoute("C8", "Équilibre du rapprochement", "alerte",
+               f"Écart résiduel de {fmt_montant(e['ecart'], 2)} (arrondi). "
+               + ("Il existait déjà à l'ouverture : il vient des décimales tenues en comptabilité."
+                  if herite else "À solder par une écriture d'arrondi."))
+    else:
+        ajoute("C8", "Équilibre du rapprochement", "erreur",
+               f"Écart non justifié de {f(e['ecart'])} : pointer manuellement ou compléter les écritures.")
+
+    # C9 : suspens anciens.
+    anciens = [lid for lid, c in s.classements.items() if c.get("ancien")]
+    if anciens:
+        ajoute("C9", "Suspens anciens", "alerte",
+               f"{len(anciens)} opération(s) en suspens depuis plus de {p.jours_suspens_ancien} jours.")
+    probables = [lid for lid, c in s.classements.items() if c.get("jumelle")]
+    if probables:
+        ajoute("C11", "Correspondances probables non pointées", "erreur",
+               f"{len(probables)} opération(s) bancaire(s) ont le même montant qu'une écriture comptable non pointée "
+               "(dates éloignées) : vérifiez et pointez-les manuellement pour éviter une double comptabilisation.")
+    a_identifier = [lid for lid, c in s.classements.items() if c.get("compte") == "4711" and c.get("action") == "a_comptabiliser"]
+    if a_identifier:
+        ajoute("C10", "Opérations à identifier", "alerte",
+               f"{len(a_identifier)} opération(s) bancaire(s) imputée(s) en compte d'attente 4711 : précisez le compte.")
+    return res
+
+
+# ── Explications ────────────────────────────────────────────────────────────
+def explication(s: Session, p: Parametres) -> list[str]:
+    e = etat(s, p)
+    dec = e["decimales"]
+    devise = s.compte.devise or s.banque.devise or ""
+
+    def f(v):
+        return f"{fmt_montant(v, dec)} {devise}".strip()
+
+    nb, nc = non_pointees(s)
+    ecr = ecritures(s)
+    txt = [
+        f"Rapprochement du compte {s.compte.intitule or s.banque.numero_compte} "
+        f"(compte comptable {s.compte.compte_comptable or s.compta.numero_compte}) pour la période du "
+        f"{fmt_date(s.debut)} au {fmt_date(s.fin)}.",
+        f"Le relevé bancaire présente {len(s.banque.lignes)} opérations et un solde de {f(e['banque']['solde'])} ; "
+        f"l'extrait comptable présente {len(s.compta.lignes)} écritures et un solde de {f(e['compta']['solde'])}.",
+        f"{len(s.pointages)} correspondances ont été établies automatiquement ou validées, soit un taux de pointage "
+        f"de {str(e['taux_pointage']).replace('.', ',')} %.",
+    ]
+    if nb:
+        par_cat: dict[str, list[Ligne]] = {}
+        for ligne in nb:
+            par_cat.setdefault(s.classements.get(ligne.id, {}).get("categorie", "Non classé"), []).append(ligne)
+        details = "; ".join(f"{cat} : {len(ls)} opération(s) pour {f(sum((x.montant for x in ls), ZERO))}"
+                            for cat, ls in par_cat.items())
+        txt.append(f"{len(nb)} opération(s) figurent à la banque mais pas encore en comptabilité — {details}.")
+    if ecr:
+        txt.append("Écritures à passer : " + "; ".join(
+            f"{x['libelle']} — débit {x['mouvements'][0]['compte']} / crédit {x['mouvements'][1]['compte']} "
+            f"pour {f(x['montant'])}" for x in ecr) + ".")
+    if nc:
+        txt.append(f"{len(nc)} écriture(s) comptable(s) ne sont pas encore passées à la banque (suspens) pour "
+                   f"{f(sum((x.flux for x in nc), ZERO))} ; elles seront reportées sur le rapprochement suivant.")
+    if e["statut"] == "equilibre":
+        txt.append(f"Après ces régularisations, le solde comptable rapproché ({f(e['compta']['solde_rapproche'])}) est égal "
+                   f"au solde bancaire rapproché ({f(e['banque']['solde_rapproche'])}) : le rapprochement est équilibré.")
+    elif e["statut"] == "arrondi":
+        txt.append(f"Après régularisations, il subsiste un écart d'arrondi de {fmt_montant(e['ecart'], 2)} {devise} "
+                   f"(solde comptable {fmt_montant(e['compta']['solde_rapproche'], 2)} ; solde bancaire "
+                   f"{fmt_montant(e['banque']['solde_rapproche'], 2)}). Le rapprochement est équilibré à l'unité.")
+    else:
+        txt.append(f"Un écart de {f(e['ecart'])} reste à justifier avant validation.")
+    return txt
+
+
+# ── Ajustements utilisateur ─────────────────────────────────────────────────
+def pointer_manuellement(s: Session, banque: list[str], compta: list[str], p: Parametres) -> Pointage:
+    idx = s.index()
+    total_b = sum((idx[i].flux for i in banque), ZERO)
+    total_c = sum((idx[i].flux for i in compta), ZERO)
+    deja = {i for pt in s.pointages for i in pt.banque + pt.compta}
+    if set(banque + compta) & deja:
+        raise ValueError("Une des lignes est déjà pointée : dépointez-la d'abord.")
+    if not banque or not compta:
+        raise ValueError("Sélectionnez au moins une ligne de chaque côté.")
+    pt = Pointage(_id(), banque, compta, "manuel", 100.0, total_b - total_c,
+                  "Pointage manuel" + (f" avec écart {total_b - total_c}" if total_b != total_c else ""))
+    s.pointages.append(pt)
+    classer(s, p)
+    s.trace("pointage manuel", banque=banque, compta=compta, ecart=str(pt.ecart))
+    return pt
+
+
+def depointer(s: Session, pointage_id: str, p: Parametres) -> None:
+    s.pointages = [pt for pt in s.pointages if pt.id != pointage_id]
+    classer(s, p)
+    s.trace("dépointage", pointage=pointage_id)
+
+
+def reclasser(s: Session, ligne_id: str, p: Parametres, **champs) -> None:
+    c = s.classements.setdefault(ligne_id, {})
+    c.update({k: v for k, v in champs.items() if v is not None})
+    c["manuel"] = True
+    s.trace("reclassement", ligne=ligne_id, **{k: v for k, v in champs.items() if v is not None})
+
+
+def relancer(s: Session, p: Parametres) -> None:
+    manuels = [pt for pt in s.pointages if pt.mode == "manuel"]
+    s.pointages = pointer(s.banque.lignes, s.compta.lignes, p, manuels)
+    classer(s, p)
+    s.trace("relance du pointage automatique")
+
+
+def suspens_pour_suite(s: Session) -> dict:
+    """Ce qui est reporté sur la période suivante."""
+    nb, nc = non_pointees(s)
+    report_b = [ligne for ligne in nb if s.classements.get(ligne.id, {}).get("action") != "ignorer"]
+    e_b = s.banque.solde_cloture
+    passees = sum((x.flux for x in nb if s.classements.get(x.id, {}).get("action") == "a_comptabiliser"), ZERO)
+    # Les écritures passées à la date de fin modifient le solde d'ouverture comptable de la période suivante.
+    e_c = (s.compta.solde_cloture or ZERO) + passees
+    return {"fin": s.fin, "solde_banque": e_b, "solde_compta": e_c,
+            "suspens_banque": [en_json(x) for x in report_b if s.classements.get(x.id, {}).get("action") != "a_comptabiliser"],
+            "suspens_compta": [en_json(x) for x in nc]}
+
+
+# ── (Dé)sérialisation ───────────────────────────────────────────────────────
+def ligne_depuis_json(d: dict) -> Ligne:
+    return Ligne(
+        id=d["id"], cote=d["cote"], date=lire_date(d.get("date")), libelle=d.get("libelle", ""),
+        debit=Decimal(str(d.get("debit") or 0)), credit=Decimal(str(d.get("credit") or 0)),
+        date_valeur=lire_date(d.get("date_valeur")), reference=d.get("reference", ""), piece=d.get("piece", ""),
+        solde=Decimal(str(d["solde"])) if d.get("solde") is not None else None, confiance=d.get("confiance", 1.0),
+        alertes=list(d.get("alertes", [])), page=d.get("page"), source=d.get("source", ""),
+    )
+
+
+def releve_depuis_json(d: dict) -> Releve:
+    dec = lambda v: Decimal(str(v)) if v is not None else None  # noqa: E731
+    return Releve(
+        cote=d["cote"], fichier=d["fichier"], lignes=[ligne_depuis_json(x) for x in d.get("lignes", [])],
+        numero_compte=d.get("numero_compte", ""), intitule=d.get("intitule", ""), devise=d.get("devise", ""),
+        debut=lire_date(d.get("debut")), fin=lire_date(d.get("fin")), solde_ouverture=dec(d.get("solde_ouverture")),
+        solde_cloture=dec(d.get("solde_cloture")), total_debit_annonce=dec(d.get("total_debit_annonce")),
+        total_credit_annonce=dec(d.get("total_credit_annonce")), alertes=list(d.get("alertes", [])),
+        empreinte=d.get("empreinte", ""), methode=d.get("methode", ""), pages=list(d.get("pages", [])),
+    )
+
+
+def session_en_json(s: Session) -> dict:
+    return en_json({
+        "id": s.id, "compte": asdict(s.compte), "banque": s.banque, "compta": s.compta, "debut": s.debut, "fin": s.fin,
+        "precedent": s.precedent, "pointages": [asdict(pt) for pt in s.pointages], "classements": s.classements,
+        "journal": s.journal, "statut": s.statut, "cree_le": s.cree_le, "valide_le": s.valide_le,
+        "valide_par": s.valide_par, "note": s.note,
+    })
+
+
+def session_depuis_json(d: dict) -> Session:
+    s = Session(
+        id=d["id"], compte=Compte(**d["compte"]), banque=releve_depuis_json(d["banque"]),
+        compta=releve_depuis_json(d["compta"]), debut=lire_date(d.get("debut")), fin=lire_date(d.get("fin")),
+        precedent=d.get("precedent"), classements=d.get("classements", {}), journal=d.get("journal", []),
+        statut=d.get("statut", "brouillon"), cree_le=d.get("cree_le", ""), valide_le=d.get("valide_le", ""),
+        valide_par=d.get("valide_par", ""), note=d.get("note", ""),
+    )
+    s.pointages = [Pointage(**{**pt, "ecart": Decimal(str(pt.get("ecart", 0)))}) for pt in d.get("pointages", [])]
+    return s
+
+
+def vue_complete(s: Session, p: Parametres) -> dict:
+    """Tout ce dont l'interface et les rapports ont besoin, en un objet JSON."""
+    return {
+        "session": session_en_json(s),
+        "etat": en_json(etat(s, p)),
+        "controles": controles(s, p),
+        "ecritures": en_json(ecritures(s)),
+        "explication": explication(s, p),
+    }
