@@ -112,7 +112,9 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         """Chemin normalisé, garanti à l'intérieur de l'espace de travail (anti-traversée)."""
         base = os.path.realpath(esp.racine)
         cible = os.path.realpath(os.path.join(base, chemin))
-        if not (cible + os.sep).startswith(base.rstrip(os.sep) + os.sep):  # la racine elle-même est permise
+        if cible == base:  # la racine de l'espace elle-même (« Ouvrir le dossier » de l'espace)
+            return Path(base)
+        if not cible.startswith(base + os.sep):
             raise HTTPException(403, "Chemin hors de l'espace de travail")
         return Path(cible)
 
