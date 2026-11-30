@@ -23,7 +23,7 @@ SCHEMAS_AUTORISES = {"https", "http", "mailto"}
 def _premier_plan_windows(titre: str, delai: float = 4.0) -> None:
     """Cherche la fenêtre de l'Explorateur dont le titre est le nom du dossier et la passe au premier plan."""
     import ctypes
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
 
     u32 = ctypes.windll.user32  # type: ignore[attr-defined]
     fin = time.monotonic() + delai
@@ -108,7 +108,4 @@ def ouvrir_lien(url: str) -> bool:
     """Ouvre un lien externe dans le navigateur par défaut (https, http, mailto uniquement)."""
     if not lien_autorise(url):
         return False
-    if sys.platform == "win32":
-        os.startfile(url)  # type: ignore[attr-defined]  # noqa: S606
-        return True
-    return webbrowser.open(url)
+    return webbrowser.open(url)  # sous Windows : navigateur par défaut (os.startfile en interne)

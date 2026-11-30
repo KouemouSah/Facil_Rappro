@@ -88,7 +88,7 @@ def lire_camt(chemin: Path, indice: Cote | None = None) -> list[Releve]:
                 try:
                     setattr(rel, attr, date.fromisoformat(t[:10]))
                 except ValueError:
-                    pass
+                    pass  # période facultative : les dates des écritures suffisent
         for bal in _enfants(stmt, "Bal"):
             code = _texte(bal, "Tp", "CdOrPrtry", "Cd") or _texte(bal, "Tp", "CdOrPrtry", "Prtry")
             amt = _un(bal, "Amt")

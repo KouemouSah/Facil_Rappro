@@ -71,13 +71,12 @@ function brancherLiensExternes(doc) {
     if (!a || (a.getAttribute("href") || "").startsWith("#")) return;
     let u;
     try { u = new URL(a.getAttribute("href"), doc.baseURI); } catch (_) { return; }
-    if (u.protocol === "tel:" || u.protocol === "javascript:") return;
     if (u.origin === location.origin) {
       if (/\.pdf$/i.test(u.pathname)) { e.preventDefault(); window.open(u.href, "_blank"); }
       return;
     }
     e.preventDefault();
-    ouvrirLien(u.href);
+    if (["https:", "http:", "mailto:"].includes(u.protocol)) ouvrirLien(u.href); // tout autre schéma est ignoré
   }, true);
 }
 brancherLiensExternes(document);

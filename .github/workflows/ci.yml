@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Refuser tout fichier de données hors fixtures fictives
         run: |
-          bad=$(git ls-files | grep -Ei '\.(pdf|xlsx?|csv|ofx|qif|mt940|sta|db|sqlite)$' | grep -v '^tests/fixtures/' || true)
+          bad=$(git ls-files | grep -Ei '\.(pdf|xlsx?|csv|ofx|qif|mt940|sta|db|sqlite)$' | grep -v '^tests/fixtures/' | grep -Ev '^docs/assets/documents/Easy_Rappro_[A-Za-z_]+\.pdf$' || true)
           if [ -n "$bad" ]; then echo "::error::Fichiers de données interdits :"; echo "$bad"; exit 1; fi
           echo "OK"
   secrets-scan:
