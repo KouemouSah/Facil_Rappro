@@ -13,7 +13,7 @@ jobs:
     name: Garde données confidentielles
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Refuser tout fichier de données hors fixtures fictives
         run: |
           bad=$(git ls-files | grep -Ei '\.(pdf|xlsx?|csv|ofx|qif|mt940|sta|db|sqlite)$' | grep -v '^tests/fixtures/' | grep -Ev '^docs/assets/documents/Easy_Rappro_[A-Za-z_]+\.pdf$' || true)
@@ -23,7 +23,7 @@ jobs:
     name: Détection de secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: {fetch-depth: 0}
       - uses: gitleaks/gitleaks-action@v2
         env:
@@ -36,7 +36,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
       - name: Dépendances
@@ -60,7 +60,7 @@ jobs:
     name: Documentation (MkDocs strict)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with: {python-version: "3.12", cache: pip}
       - run: pip install mkdocs-material
