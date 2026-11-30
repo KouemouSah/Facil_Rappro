@@ -59,7 +59,7 @@ jobs:
         run: |
           $d = "build/mcpb"
           New-Item -ItemType Directory -Force "$d/server" | Out-Null
-          Copy-Item -Recurse dist/Facil_Rappro_MCP/* "$d/server/"
+          Copy-Item -Recurse dist/Facil_Rappro/* "$d/server/"
           (Get-Content packaging/mcpb/manifest.json -Raw).Replace('"version": "1.0.0"', '"version": "${{ steps.v.outputs.version }}"') | Set-Content "$d/manifest.json" -Encoding utf8
           Copy-Item packaging/mcpb/icon.png "$d/icon.png"
           Compress-Archive -Path "$d/*" -DestinationPath dist/facil-rappro.zip -Force
