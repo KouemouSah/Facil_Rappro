@@ -137,7 +137,7 @@ def fmt_montant(v: Decimal | float | int | None, decimales: int = 0) -> str:
     v = Decimal(str(v))
     if decimales == 0 and v != v.to_integral_value():
         decimales = 2  # ne jamais masquer des centimes présents dans les données
-    q = v.quantize(Decimal(1) if decimales == 0 else Decimal("0.01"))
+    q = v.quantize(Decimal(1).scaleb(-decimales))  # 0, 2 ou 3 décimales selon la devise
     signe = "-" if q < 0 else ""
     ent, _, dec = f"{abs(q):f}".partition(".")
     groupes = []

@@ -157,6 +157,8 @@ flowchart LR
   X -- ".pdf" --> P["pdf.lire_pdf"]
   X -- ".csv .txt .xlsx .xlsm" --> T["tableur.lire_tableau"]
   X -- ".ofx" --> O["tableur.lire_ofx"]
+  X -- ".sta .mt940 .940<br/>(.txt au contenu MT940)" --> MT["mt940.lire_mt940"]
+  X -- ".xml (CAMT.052/053)" --> CA["camt.lire_camt"]
   P --> M["mots_page : texte natif ≥ 15 mots ?"]
   M -- "oui" --> N["mots PyMuPDF"]
   M -- "non" --> R["OCR RapidOCR 200 DPI<br/>redressement · essai 90°/270°"]
@@ -165,7 +167,7 @@ flowchart LR
   H --> NP["nature_page : banque / compta"]
   NP --> E["extraire_lignes :<br/>colonnes, dates, montants, soldes, totaux"]
   T --> E2["en-tête dans 40 lignes,<br/>colonne_de()"]
-  E & E2 & O --> RS["reparer_par_solde"]
+  E & E2 & O & MT & CA --> RS["reparer_par_solde"]
   RS --> REL["Releve normalisé + SHA-256"]
 ```
 
@@ -176,6 +178,12 @@ Les étapes clés :
 3. **En-tête.** `detecter_entete` retient la rangée qui reconnaît le plus de colonnes (vocabulaire `COLONNES`). Il faut au moins 3 colonnes, dont une date et une colonne numérique. Les paires de mots (« Solde débiteur ») et l'en-tête sur deux lignes sont gérés.
 4. **Affectation.** Un mot va à la colonne numérique ou textuelle la plus proche de son centre. Un nombre n'est pris pour un montant que si son **bord droit** atteint la colonne : les montants sont alignés à droite. Une date collée à du texte (« 29/09/26DTA… ») est éclatée (`eclater`). Une rangée sans date peut être un solde, un total ou la suite du libellé précédent. Après un total ou un solde final, les rangées sont « figées » : les pieds de page ne sont pas rattachés.
 5. **Documents multiples.** Les pages sont regroupées par nature. Une page sans en-tête reprend l'en-tête de la précédente. Les pages d'états déjà établis sont ignorées.
+
+**Formats bancaires normalisés.** Ils sont lus sans heuristique de mise en page, côté banque, convention « flux » (crédit − débit) :
+
+- **SWIFT MT940** (`importers/mt940.py`). L'enveloppe `{1:}{2:}{4: … -}` est retirée. Chaque `:20:` ouvre un relevé ; un relevé dont l'ouverture est `:60M:` (page intermédiaire) et dont le compte `:25:` est celui du précédent est fusionné avec lui. `:60F:`/`:62F:` donnent les soldes (`D` = débiteur, négatif). `:61:` donne la date de valeur, la date comptable (année déduite, passage d'année géré), le sens `C`/`D`/`RC`/`RD` (contre-passations signalées), le montant, le code opération (dans `piece`) et la référence (client, sinon banque après `//`). `:86:` (multi-lignes, sous-champs `?20…` aplatis) devient le libellé. Un `.txt` dont le contenu commence par `{1:` ou `:20:` est lu comme MT940.
+- **ISO 20022 CAMT.053 / CAMT.052** (`importers/camt.py`), versions `.001.02` à `.001.08` : les espaces de noms sont ignorés. Compte `Acct/Id/IBAN` ou `Othr/Id`, devise, intitulé ; soldes `OPBD` (ou `PRCD`) et `CLBD` ; une ligne par `Ntry` comptabilisée (`BOOK`). Les écritures `PDNG`/`INFO` sont écartées et signalées. `RvslInd` inverse le sens. Libellé = `Ustrd` + `AddtlTxInf` + `AddtlNtryInf` + contrepartie ; référence = `EndToEndId` (sauf `NOTPROVIDED`), sinon `AcctSvcrRef`. **Sécurité :** un XML qui déclare un `DOCTYPE` ou une entité est refusé avant l'analyse (pas de XXE ni d'expansion d'entités) ; un XML qui n'est pas un relevé CAMT est refusé.
+- Dans les deux cas, un écart entre ouverture + mouvements et clôture est signalé en alerte du relevé, puis traité par les contrôles habituels.
 
 ### 4.1 Algorithme de réparation par le solde
 
@@ -250,7 +258,8 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | POST | `/api/sessions/{sid}/valider` | `{utilisateur?}` → livrables, archivage, `audit.json`, report ; 400 si déjà validé |
 | GET | `/api/historique` | Rapprochements validés et leurs livrables |
 | GET | `/api/telecharger?chemin=` | Téléchargement d'un fichier de l'espace |
-| POST | `/api/ouvrir` | `{chemin}` → ouvre un dossier ou un fichier dans l'Explorateur |
+| POST | `/api/ouvrir` | `{chemin}` (défaut : racine de l'espace) → ouvre un dossier ou un fichier dans l'Explorateur, ramené au premier plan (`systeme.py`) |
+| POST | `/api/ouvrir-lien` | `{url}` → ouvre un lien externe (`https`, `http`, `mailto` uniquement ; 400 sinon) dans le navigateur par défaut |
 | GET / PUT | `/api/entreprise` | Identité de l'entreprise |
 | GET / POST | `/api/entreprise/logo` | Lecture / dépôt du logo (PNG, JPG) |
 | GET / PUT | `/api/parametres` | Tolérances et règles (`regles: []` rétablit les règles par défaut) |
@@ -259,7 +268,7 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | GET | `/api/suggestions` | Autocomplétion : comptes, catégories, libellés, journaux, banques |
 | GET | `/api/mise-a-jour` | Vérification de la dernière release |
 | POST | `/api/mise-a-jour/installer` | Téléchargement et lancement silencieux de l'installateur (Windows) |
-| GET | `/`, `/aide/…`, `/*` | Interface, aide intégrée (site MkDocs embarqué, si présent), fichiers statiques |
+| GET | `/`, `/aide/…`, `/*` | Interface, aide intégrée (`mkdocs-aide.yml` : accueil avec vidéo et PDF, guide utilisateur, documentation technique ; si présente), fichiers statiques |
 
 ## 8. Sécurité
 
@@ -299,6 +308,8 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 - **Onglets du rapprochement** : Synthèse, Écarts à traiter, Pointage, Écritures à passer, Données lues, Journal.
 - **Autocomplétion** : éléments `<datalist>` alimentés par `/api/suggestions`.
 - **Accessibilité** : `role="tablist"` et `role="tab"`, modale `aria-modal`, zone `aria-live` pour les notifications, thème clair ou sombre.
+- **Liens externes** : tout lien hors de l'origine locale (y compris dans l'aide, chargée dans un `iframe`) passe par `/api/ouvrir-lien` et s'ouvre dans le navigateur par défaut. En 1.0.0, le lien « Télécharger » de l'aide s'ouvrait dans la fenêtre de l'application : GitHub refuse d'être affiché dans un cadre, et la fenêtre n'a pas de bouton « Retour ». Les PDF de l'aide s'ouvrent dans une nouvelle fenêtre.
+- **Aide intégrée** : site réduit construit par `mkdocs build --strict -f mkdocs-aide.yml` (dossier `aide/`, embarqué par PyInstaller). Les documents projet en sont exclus ; les liens qui y mènent sont réécrits vers le site public par `docs/overrides/hooks_aide.py`.
 - **Mode démonstration** : si `window.FACIL_DEMO` existe, chargé par `demo.js` et généré par `scripts/construire_site.py`, l'appel `api()` est servi par un jeu de réponses précalculé par le vrai moteur sur les fixtures fictives.
 
 ## 10. Extension MCP (v2)
@@ -312,6 +323,7 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | `rappro_lancer` | Fichiers lus, fichiers en erreur, documents sans contrepartie, puis pour chaque rapprochement : statut d'équilibre, nombres de lignes, correspondances, taux de pointage, non rapprochées, écritures proposées, `{code: statut}` des contrôles, listes `anomalies` et `a_verifier` |
 | `rappro_verifier(session)` | Le même résumé pour une session |
 | `rappro_ouvrir_interface` | Lance l'interface locale, où la revue et la validation restent humaines |
+| `rappro_aide(document)` | Ouvre sur le poste le guide utilisateur (`guide`) ou la fiche produit (`fiche`) livrés en PDF ; renvoie seulement le nom du fichier |
 
 L'invite `rapprochement` porte des **règles de supervision**. Le modèle suit la séquence initialiser → statut → lancer → vérifier. Il explique les codes en anomalie et renvoie vers l'interface. Il ne propose jamais de valider un rapprochement en anomalie et ne demande jamais à voir les données.
 
@@ -333,15 +345,26 @@ L'invite `rapprochement` porte des **règles de supervision**. Le modèle suit l
 | `tests/test_mcp.py` | Outils MCP : résultat attendu et **absence de fuite** |
 | `tests/test_donnees_reelles.py` | Pièces réelles (`datas/`, non versionné) : nombres de lignes, soldes d'ouverture et de clôture, 17 correspondances, écritures 6318/6745, solde rapproché et écart résiduel identiques au rapprochement du comptable, C3/C4/C3b/C4b/C5 conformes. Ignoré en CI. |
 | `tests/e2e/test_parcours_ui.py` | Playwright : lance l'application réelle (ou une version installée via `FACIL_RAPPRO_URL`) et parcourt l'interface |
-| `tests/fixtures/generer.py` | Génère le jeu **fictif** : CSV, XLSX, PDF texte et PDF scanné, avec correspondances, remise n↔1, frais, agios, chèque en suspens et virement non identifié |
+| `tests/test_formats.py` | MT940 (deux pages fusionnées, plusieurs relevés, annulations, `.txt`), CAMT.053 (v2 et v8, IBAN, écriture en attente écartée, annulation), refus des XML à DOCTYPE et des XML non CAMT, rapprochement complet équilibré à partir du MT940 et du CAMT, devises et décimales, synonymes de colonnes (français et anglais) |
+| `tests/fixtures/generer.py` | Génère le jeu **fictif** : CSV, XLSX, PDF texte, PDF scanné, MT940 (`.sta`) et CAMT.053 (`.xml`), avec correspondances, remise n↔1, frais, agios, chèque en suspens et virement non identifié |
 
 ## 12. Étendre l'application
 
+### 12.1 Extensions réalisées en version 1.1
+
+| Extension | Implémentation | Tests |
+|---|---|---|
+| Formats SWIFT **MT940** et ISO 20022 **CAMT.053 / CAMT.052** | `importers/mt940.py`, `importers/camt.py`, branchés dans `importers.lire_fichier` ; extensions `.sta`, `.mt940`, `.940`, `.xml` ajoutées à `EXTENSIONS` (voir § 4) | `tests/test_formats.py` |
+| **Devises** : XAF, XOF, EUR, USD, GBP, CHF, CAD, MAD, NGN, GHS, KES, ZAR, CNY, JPY, TND, DZD, EGP, XPF, KMF, RWF, BIF, DJF, MGA, MUR, UGX, TZS, KWD | `disposition.DEVISES` (reconnaissance dans l'en-tête), `moteur.DECIMALES` (0 décimale pour XAF, XOF, JPY… ; 3 pour TND, KWD, BHD…), `texte.fmt_montant` accepte 0, 2 ou 3 décimales | `test_devises` |
+| **Intitulés de colonnes** anglais et variantes françaises (*Value date*, *Transaction/Booking date*, *Narrative*, *Particulars*, *Withdrawals*, *Deposits*, *Running balance*, *Montant débit/crédit*, *Solde progressif*, *Cheque No*…) | `importers/disposition.COLONNES` | `test_synonymes_de_colonnes`, `test_tableau_en_anglais` |
+
+### 12.2 Points d'extension
+
 | Besoin | Où intervenir |
 |---|---|
-| Nouvel intitulé de colonne | `importers/disposition.COLONNES` (motif sur le texte compacté) |
-| Nouvelle devise | `disposition.DEVISES` (lecture), `moteur.DECIMALES` (affichage) |
-| Nouveau format (MT940, CAMT.053) | Nouvelle fonction dans `importers/`, branchée dans `importers.lire_fichier` et `EXTENSIONS`, qui produit des `Releve` |
+| Nouvel intitulé de colonne | `importers/disposition.COLONNES` (motif sur le texte compacté : minuscules, sans accents ni espaces) |
+| Nouvelle devise | `disposition.DEVISES` (lecture), `moteur.DECIMALES` (affichage, 2 par défaut) |
+| Nouveau format (CFONB 120, BAI2, camt.054…) | Nouveau module dans `importers/` qui produit des `Releve` côté banque, branché dans `importers.lire_fichier` et `EXTENSIONS` ; s'inspirer de `mt940.py` |
 | Nouvelle règle de classement par défaut | `moteur.REGLES_DEFAUT` (l'ordre compte) |
 | Nouveau contrôle | `moteur.controles`, puis [spécifications § 8](05-specifications-workflows.md), guide utilisateur et règles de supervision MCP |
 | Nouvel onglet Excel | `rapports.excel` |

@@ -108,7 +108,18 @@ def ouvrir_interface() -> dict:
     return {"interface": "ouverte", "url": "http://127.0.0.1:8765/"}
 
 
-REGLES_SUPERVISION = """Rôle : superviseur du processus de rapprochement bancaire Facil_Rappro.
+def aide(document: str = "guide") -> dict:
+    """Ouvre le guide utilisateur (« guide ») ou la fiche produit (« fiche ») livrés en PDF."""
+    from . import systeme
+
+    chemin = systeme.document_livre(document)
+    if not chemin:
+        return {"ouvert": False, "message": "Document introuvable : choisissez « guide » ou « fiche »."}
+    systeme.ouvrir_fichier(chemin)
+    return {"ouvert": True, "document": chemin.name}
+
+
+REGLES_SUPERVISION = """Rôle : superviseur du processus de rapprochement bancaire Easy Rappro (by Facil).
 Règles impératives :
 1. Vous ne lisez jamais les données comptables ou bancaires ; les outils ne vous en transmettent pas. N'en demandez pas.
 2. Séquence : rappro_initialiser → (l'utilisateur dépose ses fichiers) → rappro_statut → rappro_lancer → rappro_verifier.
@@ -117,6 +128,7 @@ Règles impératives :
    l'interface (rappro_ouvrir_interface) pour corriger. Ne proposez jamais de valider un rapprochement en anomalie.
 4. Si `equilibre` vaut « equilibre » ou « arrondi » et qu'il n'y a pas d'anomalie, invitez l'utilisateur à vérifier puis
    valider dans l'interface : la validation (génération PDF/Excel/CSV et archivage) est un acte humain.
+6. Pour une question d'utilisation, ouvrez le guide utilisateur (rappro_aide « guide ») plutôt que d'improviser.
 5. Contrôles C1 à C11 : ok = conforme, alerte = à vérifier, erreur = bloquant, info = information."""
 
 
@@ -130,7 +142,7 @@ def main() -> None:  # pragma: no cover - point d'entrée MCP
 
     @mcp.tool()
     def rappro_initialiser() -> dict:
-        """Crée (si besoin) l'espace de travail local Facil_Rappro et renvoie les dossiers où déposer les fichiers."""
+        """Crée (si besoin) l'espace de travail local Easy Rappro et renvoie les dossiers où déposer les fichiers."""
         return initialiser()
 
     @mcp.tool()
@@ -153,7 +165,12 @@ def main() -> None:  # pragma: no cover - point d'entrée MCP
         """Ouvre l'interface locale pour que l'utilisateur revoie, ajuste et valide le rapprochement."""
         return ouvrir_interface()
 
-    @mcp.prompt(name="rapprochement", description="Lancer et superviser un rapprochement bancaire Facil_Rappro")
+    @mcp.tool()
+    def rappro_aide(document: str = "guide") -> dict:
+        """Ouvre sur le poste le guide utilisateur (document="guide") ou la fiche produit (document="fiche") en PDF."""
+        return aide(document)
+
+    @mcp.prompt(name="rapprochement", description="Lancer et superviser un rapprochement bancaire Easy Rappro")
     def invite_rapprochement() -> str:
         return REGLES_SUPERVISION + "\n\nCommencez par appeler rappro_initialiser, puis guidez l'utilisateur."
 

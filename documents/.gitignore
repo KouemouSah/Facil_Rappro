@@ -1,0 +1,4 @@
+# Sorties intermédiaires du moteur documents-pro (planches de contrôle, fichiers de travail)
+_controle/
+source/sortie/
+source/*.docx

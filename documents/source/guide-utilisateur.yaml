@@ -1,0 +1,259 @@
+# Guide utilisateur d'Easy Rappro by Facil, version PDF livrée avec le logiciel.
+# Source de vérité : docs/09-guide-utilisateur.md (et docs/10 pour la confidentialité).
+# Captures : données FICTIVES (DEMO INDUSTRIES SARL, jeu tests/fixtures).
+type: document
+fichier: Easy_Rappro_Guide_utilisateur
+theme: theme.yaml
+options:
+  sommaire: true
+  sans_tiret_long: true
+  mots_interdits: ["à confirmer", "à compléter", "Facil_Rappro v", "TODO"]
+meta:
+  kicker: "Guide utilisateur  ·  Version 1.1.0"
+  titre_ligne1: "Votre rapprochement bancaire"
+  titre_ligne2: "en trois actions"
+  sous_titre: "Déposer, vérifier, valider : le pas à pas complet d'Easy Rappro by Facil, sur votre poste"
+  destinataire: "Utilisateurs d'Easy Rappro (comptables, trésoriers, contrôleurs)"
+  mention: "Livré avec le logiciel"
+  date: "Novembre 2026"
+sommaire_encadre:
+  icone: monitor-play
+  titre: "Aussi dans l'application."
+  texte: "Ce guide est repris dans le menu **Aide** d'Easy Rappro, avec une courte vidéo de démonstration. Les écrans présentés ici montrent une société **fictive**, DEMO INDUSTRIES SARL."
+chapitres:
+  - rubrique: "L'essentiel"
+    numero: false
+    titre: "Vous déposez, l'application rapproche, vous validez"
+    accent: "vous validez"
+    blocs:
+      - {type: lead, texte: "Easy Rappro fait votre rapprochement bancaire en trois actions. Tout se passe sur votre ordinateur : vos relevés et votre comptabilité restent chez vous."}
+      - type: frise
+        titre: "Le parcours"
+        items:
+          - {icone: file-up, titre: "1. Déposer", texte: "Le relevé de la banque et le grand livre du compte banque"}
+          - {icone: bot, titre: "Analyse", texte: "Lecture, OCR, contrôles, pointage, écritures : automatique"}
+          - {icone: user-check, titre: "2. Vérifier", texte: "Synthèse, écarts, pointage manuel si besoin"}
+          - {icone: file-check, titre: "3. Valider", texte: "PDF, Excel, CSV ; pièces rangées dans 2_TRAITES"}
+      - type: points
+        items:
+          - {icone: shield-check, titre: "Traitement 100 % local", texte: "La lecture, y compris l'OCR des scans, et les calculs se font sur votre poste. Le programme n'écoute que sur l'adresse locale de l'ordinateur."}
+          - {icone: scan-text, titre: "Tous vos formats", texte: "PDF (même scanné), Excel, CSV, OFX, SWIFT MT940 et ISO 20022 CAMT.053. Chaque ligne lue est vérifiée par le solde courant."}
+          - {icone: hand, titre: "Vous gardez la main", texte: "L'application propose ; vos choix ne sont jamais écrasés. Rien n'est validé ni installé sans votre clic."}
+      - {type: encadre, icone: lightbulb, titre: "Le bon réflexe.", texte: "Préférez les relevés **téléchargés** (MT940, CAMT.053, OFX, CSV, PDF natif) aux scans : la lecture est alors exacte.", apres: 0}
+
+  - rubrique: "Installer"
+    titre: "Installé en deux minutes, sans droits d'administrateur"
+    accent: "sans droits d'administrateur"
+    blocs:
+      - {type: h2, texte: "1.1  Installer l'application", avant: 0}
+      - type: liste_icones
+        grand: true
+        items:
+          - {icone: download, titre: "Télécharger", texte: "Le fichier Facil_Rappro_Setup_X.Y.Z.exe, depuis la page officielle des versions ou auprès de votre service informatique."}
+          - {icone: shield-alert, titre: "Lancer l'installateur", texte: "Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur Informations complémentaires, puis Exécuter quand même, uniquement pour un fichier de provenance officielle."}
+          - {icone: mouse-pointer-click, titre: "Suivre l'assistant", texte: "En français. Cochez « Créer un raccourci sur le Bureau » si vous le souhaitez, puis laissez cochée la case de lancement."}
+      - {type: texte, texte: "L'installation crée le raccourci **Easy Rappro** dans le menu Démarrer (et sur le Bureau si demandé), un raccourci vers votre **dossier de travail**, ce guide et la fiche de présentation en PDF, et l'espace de travail **Documents\\Facil_Rappro**."}
+      - {type: h2, texte: "1.2  Le tableau de bord"}
+      - {type: image, image: prepa/accueil.png, largeur: 140, legende: "Le tableau de bord : deux zones de dépôt et le bouton « Lancer le rapprochement »."}
+      - type: tableau
+        entetes: ["Dossier de l'espace de travail", "Contenu"]
+        largeurs: [70, 100]
+        premiere_gras: true
+        lignes:
+          - ["1_A_TRAITER\\RELEVES_BANQUE", "Les relevés de la banque"]
+          - ["1_A_TRAITER\\EXTRAITS_COMPTABLES", "Le grand livre du compte banque"]
+          - ["2_TRAITES", "Les rapprochements validés, rangés par compte et par période"]
+          - ["3_PARAMETRES", "Votre logo, la base locale"]
+      - {type: note, texte: "Pour fermer l'application, fermez simplement la fenêtre : le programme s'arrête de lui-même environ une minute et demie plus tard."}
+      - {type: h2, texte: "1.3  Personnaliser l'identité de votre entreprise (une seule fois)"}
+      - type: texte_image
+        textes:
+          - "Menu **Paramètres**, bloc **Identité de l'entreprise** : raison sociale, adresse, ville, pays, téléphone, e-mail, identifiant fiscal ou RCCM."
+          - "**Préparé par** : votre nom et votre fonction, repris comme valideur. Choisissez la **couleur des rapports** et votre **logo** (PNG ou JPG), puis **Enregistrer**."
+          - "Ces informations figurent en tête de tous vos PDF et classeurs Excel ; la mention de l'éditeur reste en pied de page."
+        image: prepa/identite.png
+        largeur_image: 95
+
+  - rubrique: "Déposer"
+    titre: "Déposez deux fichiers, l'analyse démarre seule"
+    accent: "l'analyse démarre seule"
+    blocs:
+      - {type: texte, texte: "**Glissez-déposez** les fichiers sur la bonne zone du tableau de bord (ou **+ Ajouter**), ou **copiez-les** dans les dossiers : le bouton **Ouvrir le dossier** les ouvre dans l'Explorateur."}
+      - type: tableau
+        entetes: ["À déposer", "Zone", "Formats acceptés"]
+        largeurs: [62, 36, 72]
+        lignes:
+          - ["Le **relevé bancaire** de la période", "Relevés bancaires", "PDF (même scanné), CSV, Excel .xlsx, OFX, SWIFT MT940, ISO 20022 CAMT.053"]
+          - ["L'**extrait du grand livre** du compte banque (521…), même période", "Extraits comptables", "PDF (même scanné), CSV, Excel .xlsx"]
+      - type: colonnes_listes
+        items:
+          - icone: badge-check
+            titre: "Bonnes pratiques"
+            puces:
+              - "Un fichier par compte bancaire."
+              - "Un PDF contenant relevé et grand livre est accepté : chaque page est reconnue."
+              - "Scan : 200 DPI minimum, page entière, sans annotation sur les montants."
+              - "Un ancien fichier .xls se réenregistre en .xlsx."
+          - icone: cpu
+            titre: "Ce que fait l'analyse"
+            puces:
+              - "Lit chaque fichier, par OCR local pour les scans."
+              - "Vérifie chaque ligne grâce au solde courant et corrige les erreurs de lecture détectées."
+              - "Associe chaque relevé au grand livre du même compte et de la même période."
+              - "Pointe, classe les écarts, calcule l'état, exécute les contrôles."
+      - {type: texte, texte: "Comptez de quelques secondes (CSV, Excel, MT940, CAMT.053, PDF natif) à environ une minute pour un document scanné de plusieurs pages. Un fichier déjà lu ne l'est plus jamais : il est reconnu par son empreinte. Les en-têtes de colonnes en anglais et les principales devises (XAF, XOF, EUR, USD, GBP, CHF, MAD…) sont reconnus."}
+      - {type: encadre, icone: triangle-alert, titre: "Messages possibles.", texte: "« Relevé sans extrait comptable correspondant » : déposez le grand livre de la même période et du même compte. « Aucun tableau reconnu » : voir le dépannage, chapitre VII.", apres: 0}
+
+  - rubrique: "Vérifier"
+    titre: "Une synthèse claire, des écarts déjà expliqués"
+    accent: "déjà expliqués"
+    blocs:
+      - {type: h2, texte: "3.1  Lire la synthèse", avant: 0}
+      - {type: image, image: prepa/synthese.png, largeur: 135, legende: "La synthèse : quatre indicateurs, puis l'état de rapprochement en deux colonnes (comptabilité, banque)."}
+      - type: tableau
+        entetes: ["Statut", "Signification"]
+        largeurs: [52, 118]
+        premiere_gras: true
+        lignes:
+          - ["Équilibré", "Le solde comptable rapproché est égal au solde bancaire rapproché."]
+          - ["Équilibré à l'arrondi près", "L'écart est inférieur à la tolérance (1 par défaut) ; l'explication précise s'il existait déjà à l'ouverture."]
+          - ["Écart à justifier", "Il reste des opérations à traiter ou à pointer."]
+      - {type: h2, texte: "3.2  Les contrôles automatiques", saut_page: true}
+      - type: tableau
+        entetes: ["Contrôle", "Ce qu'il vérifie"]
+        largeurs: [24, 146]
+        premiere_gras: true
+        taille: 9
+        lignes:
+          - ["C1 / C2", "Le solde d'ouverture est égal au solde du rapprochement précédent (banque / comptabilité)"]
+          - ["C3 / C4", "Ouverture + mouvements = clôture, sur le relevé et sur le grand livre ; totaux imprimés ; qualité de lecture"]
+          - ["C5", "Le relevé et le grand livre concernent bien le même compte"]
+          - ["C6", "Les périodes coïncident ; opérations datées hors période"]
+          - ["C7", "Doublons probables"]
+          - ["C8", "Équilibre final"]
+          - ["C9", "Suspens de plus de 60 jours"]
+          - ["C10", "Opérations imputées en compte d'attente 4711"]
+          - ["C11", "Opération bancaire de même montant qu'une écriture non pointée : à pointer à la main, pour ne pas la comptabiliser deux fois"]
+      - {type: h2, texte: "3.3  Premier rapprochement d'un compte"}
+      - {type: texte, texte: "La première fois, l'application ne connaît pas votre dernier état validé (C1 l'indique). Dans la **Synthèse**, ouvrez **Rapprochement précédent**, saisissez la date d'arrêté, le **solde banque rapproché** et le **solde comptable**, puis **Enregistrer**. Ensuite, plus rien à saisir : chaque rapprochement validé transmet au suivant ses soldes et ses suspens."}
+      - {type: h2, texte: "3.4  Traiter les écarts"}
+      - {type: image, image: prepa/ecarts.png, largeur: 160, legende: "Écarts à traiter : catégorie, compte et traitement proposés, modifiables ligne à ligne ou par lot."}
+      - type: tableau
+        entetes: ["Cas", "Proposition par défaut"]
+        largeurs: [92, 78]
+        taille: 9
+        lignes:
+          - ["Agios, intérêts débiteurs", "Compte **6745**, à comptabiliser"]
+          - ["Frais, commissions, tenue de compte", "Compte **6318**, à comptabiliser"]
+          - ["Intérêts créditeurs", "Compte **7712**, à comptabiliser"]
+          - ["Autre mouvement bancaire non identifié", "Compte d'attente **4711** : précisez le compte"]
+          - ["Même montant qu'une écriture non pointée", "Correspondance probable, en suspens : à pointer"]
+          - ["Écriture pas encore passée à la banque (chèque émis)", "Suspens, reporté au rapprochement suivant"]
+      - {type: texte, texte: "Modifiez une ligne (l'enregistrement est immédiat) ou cochez-en plusieurs et cliquez sur **Appliquer à la sélection**. Cochez **Mémoriser comme règle** pour que les libellés semblables soient ensuite classés de la même façon. **À comptabiliser** propose une écriture ; **Suspens** reporte l'opération ; **Ignorer** la laisse visible, à justifier."}
+      - {type: h2, texte: "3.5  Pointer manuellement"}
+      - {type: image, image: prepa/pointage.png, largeur: 160, legende: "Pointage : la banque à gauche, la comptabilité à droite, les totaux et la différence en bas."}
+      - type: etapes
+        libelle: "Étape"
+        items:
+          - "Cliquez sur une ou plusieurs lignes banque : les lignes comptables de même montant s'encadrent"
+          - "Cliquez sur une ou plusieurs lignes comptables"
+          - "Vérifiez les totaux et la différence"
+          - "Cliquez sur Pointer"
+      - {type: note, texte: "Pour défaire un pointage, cliquez sur la croix à côté de son numéro. « Relancer le pointage automatique » refait les pointages automatiques et conserve les vôtres. Un pointage avec écart reste visible dans l'écart final : rien n'est masqué."}
+      - {type: h2, texte: "3.6  Les écritures à passer"}
+      - {type: image, image: prepa/ecritures.png, largeur: 160, legende: "Une écriture par compte, datée de fin de période, au journal de banque ; exportée en CSV à la validation."}
+      - {type: texte, texte: "Les onglets **Données lues** et **Journal** servent au contrôle. Données lues montre les lignes telles qu'elles ont été lues : les lignes corrigées par le solde courant y sont en orange, avec la mention « à vérifier ». Journal retrace chaque action, datée."}
+      - {type: encadre, icone: shield-check, titre: "Rien n'est écrasé.", texte: "Vos choix de catégorie, de compte, de traitement et vos pointages manuels sont conservés, même si vous relancez le pointage automatique.", apres: 0}
+
+  - rubrique: "Valider"
+    titre: "Un clic produit le PDF, l'Excel et le CSV, et range les pièces"
+    accent: "et range les pièces"
+    blocs:
+      - type: texte_image
+        textes:
+          - "Quand l'état vous convient, cliquez sur **Valider et générer** (vous pouvez d'abord ouvrir l'**Aperçu PDF**)."
+          - "Indiquez **Validé par** et, si besoin, un commentaire. Si un contrôle est en anomalie, cochez la confirmation « en connaissance de cause »."
+          - "L'application produit l'**état PDF** à faire signer, le **classeur Excel** (8 onglets) et le **CSV d'écritures** ; elle range vos pièces sources dans le dossier du rapprochement et écrit un journal d'audit avec l'empreinte de chaque pièce."
+        image: prepa/validation.png
+        largeur_image: 82
+      - {type: encadre, icone: lock, titre: "Une validation est définitive.", texte: "Un rapprochement validé ne peut plus être modifié ni supprimé. Pour corriger, faites la régularisation sur la période suivante."}
+      - {type: h2, texte: "4.1  Retrouver vos documents"}
+      - {type: image, image: prepa/historique.png, largeur: 125, legende: "Historique : chaque rapprochement validé, avec ses liens PDF, Excel, CSV et son dossier."}
+      - type: tableau
+        entetes: ["Dans 2_TRAITES\\<compte>\\<début>_<fin>\\", "Contenu"]
+        largeurs: [92, 78]
+        lignes:
+          - ["sources\\", "Le relevé et le grand livre d'origine"]
+          - ["Rapprochement_<compte>_<période>.pdf", "L'état de rapprochement, à signer"]
+          - ["Rapprochement_<compte>_<période>.xlsx", "Le classeur de travail"]
+          - ["…_ecritures_import.csv, audit.json", "Les écritures à importer ; le journal d'audit et les empreintes"]
+
+  - rubrique: "Confiance"
+    titre: "Vos données restent sur votre poste"
+    accent: "sur votre poste"
+    blocs:
+      - type: cartes
+        colonnes: 2
+        fond: gris
+        items:
+          - {icone: house, titre: "Local", texte: "Le programme écoute uniquement sur l'adresse locale de l'ordinateur (127.0.0.1) ; une page web externe ne peut ni lire ni modifier vos données."}
+          - {icone: eye-off, titre: "Aucune télémétrie", texte: "La seule connexion est la vérification des mises à jour, sans identifiant ni donnée ; votre service informatique peut la désactiver."}
+          - {icone: file-lock-2, titre: "Pièces tracées", texte: "Chaque pièce validée est identifiée par son empreinte SHA-256 dans le journal d'audit."}
+          - {icone: badge-check, titre: "Mises à jour vérifiées", texte: "Une mise à jour n'est installée qu'après votre clic, et seulement si son empreinte correspond à celle publiée avec la version."}
+      - {type: h2, texte: "5.1  Mises à jour"}
+      - {type: texte, texte: "Au démarrage, si l'ordinateur est connecté, Easy Rappro vérifie s'il existe une nouvelle version. Un bandeau **Version X.Y.Z disponible** apparaît alors : cliquez sur **Installer**, l'application se ferme, se met à jour et redémarre. Vous pouvez aussi vérifier à tout moment depuis **Paramètres, À propos et mises à jour**."}
+      - {type: image, image: prepa/a-propos.png, largeur: 150, legende: "Paramètres, À propos et mises à jour : version, éditeur, recherche de mise à jour."}
+      - {type: h2, texte: "5.2  Avec Claude (extension facultative)"}
+      - {type: texte, texte: "L'extension Easy Rappro pour Claude Desktop permet de lancer et de suivre un rapprochement en conversation. Claude **supervise sans jamais lire vos données** : il ne reçoit que des compteurs et des statuts de contrôle ; la revue et la validation restent dans l'application.", apres: 0}
+
+  - rubrique: "Questions fréquentes"
+    titre: "Les réponses aux questions les plus courantes"
+    accent: "les plus courantes"
+    blocs:
+      - type: tableau
+        entetes: ["Question", "Réponse"]
+        largeurs: [52, 118]
+        premiere_gras: true
+        taille: 9
+        lignes:
+          - ["L'application s'est trompée de pointage.", "Dans **Pointage**, cliquez sur la croix à côté du pointage erroné, puis pointez les bonnes lignes. Vos pointages manuels sont conservés."]
+          - ["Pourquoi un écart de quelques centimes ?", "Le grand livre est probablement tenu avec des centimes dans une devise qui n'en a pas (XAF). Si l'écart existait à l'ouverture, le statut est « équilibré à l'arrondi près »."]
+          - ["Changer le compte proposé pour les frais ?", "Pour une fois : dans **Écarts à traiter**. Pour toujours : **Mémoriser comme règle**, ou **Paramètres, Règles de classement**."]
+          - ["Je gère plusieurs comptes bancaires.", "Déposez le relevé et le grand livre de chaque compte : un rapprochement est créé par compte et par période."]
+          - ["Que deviennent les chèques non encaissés ?", "Ce sont des suspens, reportés automatiquement au rapprochement suivant. Au-delà de 60 jours, C9 les signale."]
+          - ["Abandonner un rapprochement en cours ?", "Sur le tableau de bord, cliquez sur la croix à côté du brouillon. Vos fichiers restent dans « à traiter »."]
+          - ["Déplacer l'espace de travail ?", "Oui, par la variable d'environnement FACIL_RAPPRO_ESPACE, à définir par votre service informatique."]
+
+  - rubrique: "Dépannage"
+    titre: "Chaque symptôme a sa solution"
+    accent: "sa solution"
+    blocs:
+      - type: tableau
+        entetes: ["Symptôme", "Cause probable", "Solution"]
+        largeurs: [46, 50, 74]
+        taille: 8.5
+        premiere_gras: true
+        lignes:
+          - ["« Aucun tableau reconnu »", "En-tête absent ou inhabituel ; image floue", "Utilisez le relevé téléchargé (MT940, CAMT.053, PDF natif, CSV) ; rescannez à 200 à 300 DPI"]
+          - ["Lignes orange « à vérifier »", "Montants corrigés ou incertains", "Comparez avec la pièce dans **Données lues** ; si C3/C4 sont conformes, la correction est confirmée"]
+          - ["C3 ou C4 en anomalie", "Une ligne manque ou est mal lue", "Vérifiez qu'aucune page ne manque ; préférez un fichier natif"]
+          - ["C1 / C2 en anomalie", "Ouverture différente du précédent", "Vérifiez le dernier état et la saisie du rapprochement précédent"]
+          - ["C6 « Périodes couvertes »", "Périodes différentes", "Extrayez le grand livre sur la période du relevé"]
+          - ["C7 « Doublons »", "Deux opérations identiques le même jour", "Légitimes : ignorez l'alerte ; sinon, doublon de saisie"]
+          - ["C11 en anomalie", "Même montant, dates éloignées", "Pointez les deux lignes à la main"]
+          - ["Fichier .xls illisible", "Ancien format Excel", "Enregistrez-le en .xlsx"]
+          - ["La fenêtre ne s'ouvre pas", "Edge absent ou bloqué", "Ouvrez http://127.0.0.1:8765/ dans votre navigateur"]
+          - ["L'application s'est fermée", "Fenêtre inactive plus de 90 s", "Relancez-la ; vos brouillons sont conservés"]
+          - ["Avertissement SmartScreen", "Installateur non encore signé", "Vérifiez la provenance, puis « Exécuter quand même »"]
+      - {type: note, texte: "Besoin d'un diagnostic : transmettez à l'éditeur le journal %LOCALAPPDATA%\\Facil_Rappro\\facil_rappro.log. Il ne contient que des messages techniques ; relisez-le avant envoi."}
+
+fin:
+  kicker: "Assistance"
+  titre: "Une question ?"
+  accent: "question ?"
+  texte: "Pour une question, une démonstration ou un déploiement dans votre service, écrivez-nous."
+  etapes:
+    - {icone: circle-help, titre: "Aide intégrée", texte: "Menu Aide de l'application : guide, vidéo, documentation technique."}
+    - {icone: refresh-cw, titre: "Mises à jour", texte: "Paramètres, À propos et mises à jour : rechercher une mise à jour."}
+    - {icone: mail, titre: "Contact", texte: "sah@emacsah.com · +33 6 99 33 12 30 · emacsah.com"}
+  cta: {icone: send, kicker: "Écrivez-nous", titre: "sah@emacsah.com"}

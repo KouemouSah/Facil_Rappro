@@ -305,4 +305,4 @@ Documents\Facil_Rappro\
 
 ## 11. Personnalisation et identité
 
-**RG-26.** L'identité de l'entreprise (raison sociale, adresse, ville, pays, téléphone, e-mail, identifiant fiscal ou RCCM, préparateur par défaut, couleur, logo PNG/JPG) est stockée dans la base. Elle est reprise en tête de tous les rapports. **RG-27.** La mention de l'éditeur FACIL — Emac SAH figure dans l'interface (barre latérale, À propos) et en pied de chaque document produit ; elle n'est pas paramétrable.
+**RG-26.** L'identité de l'entreprise (raison sociale, adresse, ville, pays, téléphone, e-mail, identifiant fiscal ou RCCM, préparateur par défaut, couleur, logo PNG/JPG) est stockée dans la base. Elle est reprise en tête de tous les rapports. **RG-27.** La mention de l'éditeur « Studio Facil par Emac SAH » (© 2026, emacsah.com, sah@emacsah.com, +33 6 99 33 12 30) figure dans l'interface (barre latérale, À propos) et en pied de chaque document produit ; elle n'est pas paramétrable.

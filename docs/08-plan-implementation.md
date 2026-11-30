@@ -37,7 +37,7 @@ Ce plan découpe la réalisation en **lots**, jalonnés et organisés en **sprin
 gantt
   dateFormat YYYY-MM-DD
   axisFormat %d/%m
-  title Facil_Rappro v1 puis v2
+  title Easy Rappro v1 puis v2
   section v1 - construction
   S1 Import et OCR                     :done, s1, 2026-11-02, 7d
   S2 Moteur et controles               :done, s2, after s1, 7d

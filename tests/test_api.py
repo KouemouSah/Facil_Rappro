@@ -89,7 +89,7 @@ def test_securite_hote_et_chemins(client):
 def test_interface_servie(client):
     c, _ = client
     r = c.get("/")
-    assert r.status_code == 200 and "Facil_Rappro" in r.text
+    assert r.status_code == 200 and "Easy Rappro" in r.text
     assert c.get("/app.js").status_code == 200
 
 
@@ -113,3 +113,31 @@ def test_validation_refusee_si_anomalie_non_confirmee(client):
     c.delete(f"/api/sessions/{sid}/pointages/{pid}")  # crée une correspondance probable (C11)
     assert c.post(f"/api/sessions/{sid}/valider", json={}).status_code == 409
     assert c.post(f"/api/sessions/{sid}/valider", json={"forcer": True}).status_code == 200
+
+
+def test_ouvrir_dossier_et_liens(client, monkeypatch):
+    """« Ouvrir le dossier » accepte la racine de l'espace (refusée en 1.0.0) ; les liens externes sont filtrés."""
+    from facil_rappro import systeme
+
+    c, esp = client
+    ouverts, liens = [], []
+    monkeypatch.setattr(systeme, "ouvrir_dossier", ouverts.append)
+    monkeypatch.setattr(systeme, "ouvrir_lien", liens.append)
+    assert c.post("/api/ouvrir", json={"chemin": str(esp.racine)}).status_code == 200
+    assert c.post("/api/ouvrir", json={}).status_code == 200
+    assert c.post("/api/ouvrir", json={"chemin": str(esp.dossier_banque)}).status_code == 200
+    assert [p.name for p in ouverts] == [esp.racine.name, esp.racine.name, esp.dossier_banque.name]
+    assert c.post("/api/ouvrir", json={"chemin": str(esp.racine.parent)}).status_code == 403
+    assert c.post("/api/ouvrir", json={"chemin": str(esp.racine) + "_voisin"}).status_code == 403
+    assert c.post("/api/ouvrir-lien", json={"url": "https://github.com/KouemouSah/Facil_Rappro/releases/latest"}).status_code == 200
+    assert c.post("/api/ouvrir-lien", json={"url": "mailto:sah@emacsah.com"}).status_code == 200
+    for refuse in ("javascript:alert(1)", "file:///C:/Windows/System32/calc.exe", "ms-settings:", "https:", ""):
+        assert c.post("/api/ouvrir-lien", json={"url": refuse}).status_code == 400, refuse
+    assert len(liens) == 2
+
+
+def test_version_et_marque(client):
+    c, _ = client
+    v = c.get("/api/version").json()
+    assert v["produit"] == "Easy Rappro by Facil"
+    assert v["editeur"]["mention"] == "Studio Facil par Emac SAH"
