@@ -31,7 +31,7 @@ jobs:
           python tests/fixtures/generer.py
           pytest --deselect tests/e2e -q
       - name: Aide intégrée (documentation)
-        run: mkdocs build --strict -d aide
+        run: mkdocs build --strict -f mkdocs-aide.yml
       - name: Icônes et ressources de version
         run: |
           python scripts/preparer_icones.py
@@ -60,8 +60,10 @@ jobs:
           $d = "build/mcpb"
           New-Item -ItemType Directory -Force "$d/server" | Out-Null
           Copy-Item -Recurse dist/Facil_Rappro/* "$d/server/"
-          (Get-Content packaging/mcpb/manifest.json -Raw).Replace('"version": "1.0.0"', '"version": "${{ steps.v.outputs.version }}"') | Set-Content "$d/manifest.json" -Encoding utf8
+          (Get-Content packaging/mcpb/manifest.json -Raw) -replace '"version": "[^"]+"', '"version": "${{ steps.v.outputs.version }}"' | Set-Content "$d/manifest.json" -Encoding utf8
           Copy-Item packaging/mcpb/icon.png "$d/icon.png"
+          New-Item -ItemType Directory -Force "$d/documentation" | Out-Null
+          Copy-Item docs/assets/documents/*.pdf "$d/documentation/"
           Compress-Archive -Path "$d/*" -DestinationPath dist/facil-rappro.zip -Force
           Move-Item dist/facil-rappro.zip "dist/facil-rappro-${{ steps.v.outputs.version }}.mcpb" -Force
       - name: Empreintes
@@ -71,7 +73,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.v.outputs.version }}
-          name: Facil_Rappro ${{ steps.v.outputs.version }}
+          name: Easy Rappro by Facil ${{ steps.v.outputs.version }}
           generate_release_notes: true
           files: |
             dist/Facil_Rappro_Setup_${{ steps.v.outputs.version }}.exe

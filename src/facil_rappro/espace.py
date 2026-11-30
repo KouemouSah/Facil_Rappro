@@ -19,10 +19,10 @@ COMPTA = "EXTRAITS_COMPTABLES"
 TRAITES = "2_TRAITES"
 PARAMETRES = "3_PARAMETRES"
 
-LISEZ_MOI = """FACIL — Facil_Rappro
+LISEZ_MOI = """Easy Rappro by Facil
 ====================
 
-Déposez vos fichiers ici, puis ouvrez Facil_Rappro : tout le reste est automatique.
+Déposez vos fichiers ici, puis ouvrez Easy Rappro : tout le reste est automatique.
 
   1_A_TRAITER\\RELEVES_BANQUE        relevés de la banque (PDF, PDF scanné, CSV, Excel, OFX)
   1_A_TRAITER\\EXTRAITS_COMPTABLES   grand livre / extrait du compte banque (PDF, CSV, Excel)

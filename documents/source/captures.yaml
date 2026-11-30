@@ -1,0 +1,21 @@
+# Recadrages des captures (données fictives DEMO INDUSTRIES SARL). Coordonnées de l'image d'origine (2160 px de large).
+captures:
+  - source: captures/07_parametres.png
+    sortie: identite.png
+    recadrage: [0, 0, 2160, 860]
+  - source: captures/04_validation.png
+    sortie: validation.png
+    recadrage: [600, 375, 1560, 975]
+  - source: captures/05_valide.png
+    sortie: valide.png
+    recadrage: [615, 435, 1545, 920]
+  - source: captures/07_parametres.png
+    sortie: a-propos.png
+    recadrage: [400, 2260, 2120, 2540]
+  # Vues du rapprochement sans la barre latérale, pour rester lisibles à la largeur de la page.
+  - {source: captures/01_accueil_vide.png, sortie: accueil.png, recadrage: [389, 119, 2138, 1123]}
+  - {source: captures/02_synthese.png, sortie: synthese.png, recadrage: [389, 130, 2138, 1264]}
+  - {source: captures/03_ecarts.png, sortie: ecarts.png, recadrage: [389, 454, 2138, 1199]}
+  - {source: captures/03_pointage.png, sortie: pointage.png, recadrage: [389, 454, 2138, 1199]}
+  - {source: captures/03_ecritures.png, sortie: ecritures.png, recadrage: [389, 454, 2138, 1053]}
+  - {source: captures/06_historique.png, sortie: historique.png, recadrage: [389, 76, 2138, 335]}

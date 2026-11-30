@@ -1,7 +1,7 @@
-# Cadrage — Facil_Rappro
+# Cadrage — Easy Rappro
 
 > Reformulation, correction et complétion du brief initial (`00-brief-initial.md`).
-> Éditeur : **FACIL — Emac SAH**. Client pilote : société industrielle, zone CEMAC, logiciel comptable Sage X3 (anonymisée : le dépôt est public).
+> Éditeur : **Studio Facil par Emac SAH**. Client pilote : société industrielle, zone CEMAC, logiciel comptable Sage X3 (anonymisée : le dépôt est public).
 
 ## 1. Notes reformulées (contexte du pilote)
 
@@ -16,7 +16,7 @@ Les pièces fournies documentent le rapprochement d'un compte ouvert auprès d'u
 ### Anomalies relevées dans les pièces (à éviter dans l'application)
 1. La ligne « Solde précédent » est datée du **01/07/2026** au lieu du **31/07/2026**.
 2. Sur l'état intermédiaire (Doc 2/3), la ligne « Solde à rapprocher » porte la date **31/07/2026** au lieu du **31/10/2026**.
-3. Le grand livre est tenu avec 2 décimales alors que le XAF n'en a pas : un **écart d'arrondi inférieur à 1 XAF**, présent dès l'ouverture, est absorbé sans être tracé. Facil_Rappro le fait apparaître et l'explique (contrôle C8, « hérité de l'ouverture »).
+3. Le grand livre est tenu avec 2 décimales alors que le XAF n'en a pas : un **écart d'arrondi inférieur à 1 XAF**, présent dès l'ouverture, est absorbé sans être tracé. Easy Rappro le fait apparaître et l'explique (contrôle C8, « hérité de l'ouverture »).
 4. Le relevé annonce un débit postérieur (« Nous débiterons votre compte … ») : c'est une opération **hors période**, à reporter sur le rapprochement suivant.
 5. Les intitulés de colonnes inversent les points de vue (« le compte [banque] chez nous » = compte 521 en comptabilité ; « notre compte à la [banque] » = relevé bancaire) : l'application emploie un vocabulaire univoque, **Comptabilité** et **Banque**.
 
@@ -24,7 +24,7 @@ Les pièces fournies documentent le rapprochement d'un compte ouvert auprès d'u
 
 Le rapprochement bancaire est fait à la main : impression des relevés, pointage au surligneur, saisie d'un état dans Excel, puis passation des écritures. Ce travail est **lent** (plusieurs heures par compte et par période), **risqué** (pointages oubliés, erreurs de report, dates incohérentes comme ci-dessus), **peu traçable** (aucune justification ligne à ligne) et **non standardisé** d'une entreprise à l'autre.
 
-**Facil_Rappro** automatise ce processus de bout en bout, **en local**, sans que les données comptables quittent le poste. L'outil se comporte comme un expert-comptable spécialiste du rapprochement :
+**Easy Rappro** automatise ce processus de bout en bout, **en local**, sans que les données comptables quittent le poste. L'outil se comporte comme un expert-comptable spécialiste du rapprochement :
 - il lit les relevés et les extraits comptables, y compris les PDF scannés ;
 - il contrôle les soldes ;
 - il pointe les opérations, explique les écarts et propose les écritures ;

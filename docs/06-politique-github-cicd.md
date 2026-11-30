@@ -206,3 +206,37 @@ Un hotfix suit le même chemin depuis `hotfix/X.Y.Z`, créé à partir de `main`
 
 !!! note "État de mise en œuvre"
     Cette politique décrit la cible. Les réglages de dépôt (protections, rulesets, secret scanning, environnements) se configurent dans *Settings* et ne sont pas visibles dans le code. Leur application est vérifiée lors de la revue de jalon J4 du [plan d'implémentation](08-plan-implementation.md).
+
+## Procédure de publication d'une version (retour d'expérience v1.0.0)
+
+Les fusions se font uniquement en *squash* et l'historique est linéaire. Après la première release, `main` et `develop` ne partagent donc plus de commit : une PR directe `develop → main` est en conflit. La procédure retenue est la suivante :
+
+Avant tout, sur `develop`, une seule commande met la version à jour partout (code, installateur, manifeste `.mcpb`, sites, liens de téléchargement du README) :
+
+```bash
+python scripts/changer_version.py X.Y.Z   # puis commit « chore: version X.Y.Z » sur develop
+```
+
+```bash
+git fetch origin
+git checkout -b release/X.Y.Z origin/main
+git checkout origin/develop -- .        # arborescence exacte de develop
+git commit -m "release: vX.Y.Z"
+git push -u origin release/X.Y.Z        # PR release/X.Y.Z → main, checks verts, squash
+git checkout main && git pull && git tag -a vX.Y.Z -m "Easy Rappro X.Y.Z" && git push origin vX.Y.Z
+```
+
+Le tag déclenche `release.yml`. Ce workflow refuse un tag différent de `__version__`, puis :
+
+1. relance les tests ;
+2. construit l'aide intégrée (`mkdocs-aide.yml` : accueil, guide utilisateur, documentation technique, vidéo et PDF), puis l'exécutable avec PyInstaller ;
+3. vérifie que l'exécutable répond (test de fumée) ;
+4. produit l'installateur Inno Setup et l'extension `.mcpb`, qui embarquent tous deux le guide utilisateur et la fiche produit en PDF ;
+5. publie la release avec `SHA256SUMS.txt`.
+
+Enfin, le test de l'application installée se lance sur un poste Windows :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\e2e_installe.ps1 -Installateur Facil_Rappro_Setup_X.Y.Z.exe
+```
+

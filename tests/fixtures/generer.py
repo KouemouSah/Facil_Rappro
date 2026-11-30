@@ -5,7 +5,7 @@ Scénario couvert (septembre 2026, XAF) :
 - un chèque émis non encore débité (suspens comptable), un virement reçu non identifié (compte d'attente),
 - écart résiduel nul après régularisation.
 
-Usage : python tests/fixtures/generer.py   →  tests/fixtures/demo_*.{csv,xlsx,pdf}
+Usage : python tests/fixtures/generer.py   →  tests/fixtures/demo_*.{csv,xlsx,pdf,sta,xml}
 """
 
 from __future__ import annotations
@@ -150,11 +150,79 @@ def ecrire_pdf_scanne(source: Path, chemin: Path) -> None:
     out.save(chemin)
 
 
+def _swift_montant(v: int) -> str:
+    return f"{v},"
+
+
+def ecrire_mt940_banque(chemin: Path) -> None:
+    """Le même relevé au format SWIFT MT940, en deux pages (:62M: puis :60M:) dans une enveloppe {1:}{2:}{4:}."""
+    lignes = soldes_banque()
+    coupe = 6
+
+    def solde(tag: str, d: date, v: int) -> str:
+        return f":{tag}:{'C' if v >= 0 else 'D'}{d:%y%m%d}XAF{_swift_montant(abs(v))}"
+
+    def page(num: int, ouv_tag: str, ouv_d: date, ouv_v: int, mvts, clo_tag: str) -> list[str]:
+        out = [":20:DEMO2609-" + str(num), ":25:BQDEMOCMCX/00012345678-90", f":28C:00009/{num:03d}",
+               solde(ouv_tag, ouv_d, ouv_v)]
+        for d, v, lib, deb, cred, _s in mvts:
+            sens, montant = ("D", deb) if deb else ("C", cred)
+            ref = f"REF{d:%m%d}{len(out):02d}"
+            out.append(f":61:{v:%y%m%d}{d:%m%d}{sens}{_swift_montant(montant)}NTRF{ref}//BQ{d:%y%m%d}{len(out):03d}")
+            out.append(f":86:{lib[:65]}")
+            if len(lib) > 65:
+                out.append(lib[65:])
+        fin = mvts[-1]
+        out.append(solde(clo_tag, fin[0], fin[5]))
+        return out
+
+    p1 = page(1, "60F", date(2026, 8, 31), OUV, lignes[:coupe], "62M")
+    p2 = page(2, "60M", lignes[coupe - 1][0], lignes[coupe - 1][5], lignes[coupe:], "62F")
+    blocs = []
+    for corps in (p1, p2):
+        blocs.append("{1:F01BQDEMOCMCXXX0000000000}{2:O9400000260930BQDEMOCMCXXX00000000002609300000N}{4:\n"
+                     + "\n".join(corps) + "\n-}")
+    chemin.write_text("\r\n".join(blocs) + "\r\n", encoding="utf-8")
+
+
+def ecrire_camt053_banque(chemin: Path) -> None:
+    """Le même relevé au format ISO 20022 camt.053.001.08 (relevé de fin de journée)."""
+    from xml.sax.saxutils import escape
+
+    def bal(code: str, v: int, d: date) -> str:
+        return (f"<Bal><Tp><CdOrPrtry><Cd>{code}</Cd></CdOrPrtry></Tp><Amt Ccy=\"XAF\">{abs(v)}</Amt>"
+                f"<CdtDbtInd>{'CRDT' if v >= 0 else 'DBIT'}</CdtDbtInd><Dt><Dt>{d:%Y-%m-%d}</Dt></Dt></Bal>")
+
+    ntry = []
+    for i, (d, v, lib, deb, cred, _s) in enumerate(soldes_banque(), 1):
+        ntry.append(
+            f"<Ntry><NtryRef>{i}</NtryRef><Amt Ccy=\"XAF\">{deb or cred}</Amt>"
+            f"<CdtDbtInd>{'DBIT' if deb else 'CRDT'}</CdtDbtInd><Sts><Cd>BOOK</Cd></Sts>"
+            f"<BookgDt><Dt>{d:%Y-%m-%d}</Dt></BookgDt><ValDt><Dt>{v:%Y-%m-%d}</Dt></ValDt>"
+            f"<AcctSvcrRef>BQ{d:%y%m%d}{i:03d}</AcctSvcrRef>"
+            f"<NtryDtls><TxDtls><Refs><EndToEndId>NOTPROVIDED</EndToEndId></Refs>"
+            f"<RmtInf><Ustrd>{escape(lib)}</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>")
+    # Une écriture en attente : doit être écartée à la lecture.
+    ntry.append("<Ntry><Amt Ccy=\"XAF\">99000</Amt><CdtDbtInd>CRDT</CdtDbtInd><Sts><Cd>PDNG</Cd></Sts>"
+                "<BookgDt><Dt>2026-09-30</Dt></BookgDt><AddtlNtryInf>VIR EN COURS</AddtlNtryInf></Ntry>")
+    fin = soldes_banque()[-1]
+    xml = ("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+           "<Document xmlns=\"urn:iso:std:iso:20022:tech:xsd:camt.053.001.08\"><BkToCstmrStmt>"
+           "<GrpHdr><MsgId>DEMO-CAMT-2609</MsgId><CreDtTm>2026-09-30T23:00:00</CreDtTm></GrpHdr>"
+           "<Stmt><Id>DEMO-2609</Id><FrToDt><FrDtTm>2026-09-01T00:00:00</FrDtTm><ToDtTm>2026-09-30T23:59:59</ToDtTm>"
+           "</FrToDt><Acct><Id><Othr><Id>00012345678-90</Id></Othr></Id><Ccy>XAF</Ccy><Nm>DEMO INDUSTRIES SARL</Nm>"
+           "</Acct>" + bal("OPBD", OUV, date(2026, 8, 31)) + bal("CLBD", fin[5], fin[0]) + "".join(ntry)
+           + "</Stmt></BkToCstmrStmt></Document>\n")
+    chemin.write_text(xml, encoding="utf-8")
+
+
 def main() -> None:
     ecrire_csv_banque(ICI / "demo_releve_banque.csv")
     ecrire_xlsx_compta(ICI / "demo_grand_livre.xlsx")
     ecrire_pdf_banque(ICI / "demo_releve_banque.pdf")
     ecrire_pdf_scanne(ICI / "demo_releve_banque.pdf", ICI / "demo_releve_banque_scanne.pdf")
+    ecrire_mt940_banque(ICI / "demo_releve_banque.sta")
+    ecrire_camt053_banque(ICI / "demo_releve_banque_camt053.xml")
     print("Jeu de données fictif généré dans", ICI)
 
 

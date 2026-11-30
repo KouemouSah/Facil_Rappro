@@ -1,22 +1,27 @@
-; Installateur Windows de Facil_Rappro — Inno Setup 6
+; Installateur Windows d'Easy Rappro by Facil — Inno Setup 6
+; Le nom technique (Facil_Rappro : exécutable, dossiers, AppId) ne change pas : les mises à jour restent en place.
 ; Compilation : ISCC.exe /DVersion=1.0.0 packaging\installateur.iss   (après PyInstaller)
 #ifndef Version
-  #define Version "1.0.0"
+  #define Version "1.1.0"
 #endif
-#define Nom "Facil_Rappro"
-#define Editeur "FACIL — Emac SAH"
+#define Nom "Easy Rappro"
+#define NomComplet "Easy Rappro by Facil"
+#define Technique "Facil_Rappro"
+#define Editeur "Studio Facil par Emac SAH"
 
 [Setup]
 AppId={{6C3F2B1E-8A4D-4F7B-9C21-3A5E7D9B1C02}
-AppName={#Nom}
+AppName={#NomComplet}
 AppVersion={#Version}
-AppVerName={#Nom} {#Version}
+AppVerName={#NomComplet} {#Version}
 AppPublisher={#Editeur}
-AppPublisherURL=https://github.com/KouemouSah/Facil_Rappro
+AppPublisherURL=https://emacsah.com
 AppSupportURL=https://kouemousah.github.io/Facil_Rappro/documentation/
-AppUpdatesURL=https://github.com/KouemouSah/Facil_Rappro/releases
+AppContact=sah@emacsah.com
+AppSupportPhone=+33 6 99 33 12 30
+AppUpdatesURL=https://github.com/KouemouSah/Facil_Rappro/releases/latest
 AppCopyright=© 2026 {#Editeur}
-DefaultDirName={autopf}\{#Nom}
+DefaultDirName={autopf}\{#Technique}
 DefaultGroupName={#Nom}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -36,7 +41,8 @@ CloseApplications=yes
 RestartApplications=yes
 VersionInfoVersion={#Version}
 VersionInfoCompany={#Editeur}
-VersionInfoDescription=Rapprochement bancaire automatisé, 100 % local
+VersionInfoDescription={#NomComplet} — rapprochement bancaire automatisé, 100 % local
+VersionInfoProductName={#NomComplet}
 
 [Languages]
 Name: "french"; MessagesFile: "compiler:Languages\French.isl"
@@ -46,11 +52,22 @@ Name: "bureau"; Description: "Créer un raccourci sur le Bureau"; GroupDescripti
 
 [Files]
 Source: "..\dist\Facil_Rappro\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Guide utilisateur et fiche produit (PDF), aussi accessibles depuis le menu Aide de l'application
+Source: "..\docs\assets\documents\*.pdf"; DestDir: "{app}\Documentation"; Flags: ignoreversion
+Source: "..\docs\assets\video\easy-rappro-demo.mp4"; DestDir: "{app}\Documentation"; Flags: ignoreversion skipifsourcedoesntexist
 
 [Icons]
-Name: "{autoprograms}\{#Nom}"; Filename: "{app}\Facil_Rappro.exe"; Comment: "Rapprochement bancaire automatisé"
-Name: "{autoprograms}\{#Nom} — dossier de travail"; Filename: "{userdocs}\Facil_Rappro"
+Name: "{autoprograms}\{#Nom}\{#Nom}"; Filename: "{app}\Facil_Rappro.exe"; Comment: "Rapprochement bancaire automatisé"
+Name: "{autoprograms}\{#Nom}\Dossier de travail"; Filename: "{userdocs}\Facil_Rappro"
+Name: "{autoprograms}\{#Nom}\Guide utilisateur (PDF)"; Filename: "{app}\Documentation\Easy_Rappro_Guide_utilisateur.pdf"
+Name: "{autoprograms}\{#Nom}\Fiche produit (PDF)"; Filename: "{app}\Documentation\Easy_Rappro_Fiche_commerciale.pdf"
 Name: "{autodesktop}\{#Nom}"; Filename: "{app}\Facil_Rappro.exe"; Tasks: bureau
+
+[InstallDelete]
+; Raccourcis de la version 1.0 (nom technique), remplacés par le groupe « Easy Rappro »
+Type: files; Name: "{autoprograms}\Facil_Rappro.lnk"
+Type: files; Name: "{autoprograms}\Facil_Rappro — dossier de travail.lnk"
+Type: files; Name: "{autodesktop}\Facil_Rappro.lnk"
 
 [Dirs]
 Name: "{userdocs}\Facil_Rappro\1_A_TRAITER\RELEVES_BANQUE"
@@ -59,7 +76,7 @@ Name: "{userdocs}\Facil_Rappro\2_TRAITES"
 Name: "{userdocs}\Facil_Rappro\3_PARAMETRES"
 
 [Run]
-Filename: "{app}\Facil_Rappro.exe"; Description: "Lancer Facil_Rappro"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Facil_Rappro.exe"; Description: "Lancer {#Nom}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/C taskkill /IM Facil_Rappro.exe /F"; Flags: runhidden; RunOnceId: "ArretApp"

@@ -18,7 +18,12 @@ from .modeles import ZERO, Ligne, Releve, en_json
 from .texte import compact, fmt_date, fmt_montant, lire_date
 
 MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
-DECIMALES = {"XAF": 0, "XOF": 0, "GNF": 0, "JPY": 0}
+# Nombre de décimales d'affichage par devise (ISO 4217) ; 2 par défaut.
+DECIMALES = {
+    "XAF": 0, "XOF": 0, "XPF": 0, "GNF": 0, "KMF": 0, "RWF": 0, "BIF": 0, "DJF": 0, "UGX": 0, "JPY": 0,
+    "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "PYG": 0,
+    "TND": 3, "KWD": 3, "BHD": 3, "OMR": 3, "JOD": 3, "LYD": 3, "IQD": 3,
+}
 
 
 # ── Paramètres ──────────────────────────────────────────────────────────────
@@ -386,7 +391,7 @@ def controles(s: Session, p: Parametres) -> list[dict]:
                        f"Solde d'ouverture {f(rel.solde_ouverture)} ≠ solde du rapprochement précédent {f(attendu)}.")
     else:
         ajoute("C1", "Continuité avec le rapprochement précédent", "info",
-               "Premier rapprochement de ce compte dans Facil_Rappro : saisissez les soldes du dernier état validé "
+               "Premier rapprochement de ce compte dans Easy Rappro : saisissez les soldes du dernier état validé "
                "dans « Rapprochement précédent » pour activer ce contrôle.")
 
     # C3/C4 : cohérence interne des documents.
@@ -425,7 +430,7 @@ def controles(s: Session, p: Parametres) -> list[dict]:
                f"L'extrait comptable {s.compta.numero_compte} se rapporte bien au compte bancaire {s.banque.numero_compte}.")
     elif s.compte.numero_bancaire or s.compte.compte_comptable:
         ajoute("C5", "Correspondance des comptes", "ok" if nb_b in (s.compte.numero_bancaire or nb_b) else "alerte",
-               f"Compte {s.compte.intitule or s.compte.numero_bancaire} ↔ {s.compte.compte_comptable}.")
+               f"{s.compte.intitule or ('Compte ' + s.compte.numero_bancaire)} ↔ {s.compte.compte_comptable}.")
 
     # C6 : périodes.
     if s.banque.debut and s.compta.debut and s.banque.fin and s.compta.fin and \

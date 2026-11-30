@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -20,7 +19,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFil
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import EDITEUR, __version__, mises_a_jour, rapports
+from . import EDITEUR, PRODUIT_COMPLET, __version__, mises_a_jour, rapports, systeme
 from .espace import Espace
 from .modeles import en_json
 from .moteur import (
@@ -65,7 +64,7 @@ class Tache:
 
 def creer_app(espace: Espace | None = None) -> FastAPI:
     esp = espace or Espace()
-    app = FastAPI(title="Facil_Rappro", version=__version__, docs_url="/api/docs", redoc_url=None)
+    app = FastAPI(title=PRODUIT_COMPLET, version=__version__, docs_url="/api/docs", redoc_url=None)
     tache = Tache()
     verrou = threading.Lock()
     app.state.espace = esp
@@ -113,6 +112,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         """Chemin normalisé, garanti à l'intérieur de l'espace de travail (anti-traversée)."""
         base = os.path.realpath(esp.racine)
         cible = os.path.realpath(os.path.join(base, chemin))
+        if cible == base:  # la racine de l'espace elle-même (« Ouvrir le dossier » de l'espace)
+            return Path(base)
         if not cible.startswith(base + os.sep):
             raise HTTPException(403, "Chemin hors de l'espace de travail")
         return Path(cible)
@@ -354,7 +355,7 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             if autre["id"] != s.id and set(autre["fichiers"]) & {s.banque.fichier, s.compta.fichier}:
                 esp.stockage.supprimer_session(autre["id"])
         audit = {
-            "application": f"Facil_Rappro {__version__}", "editeur": EDITEUR, "valide_le": s.valide_le,
+            "application": f"{PRODUIT_COMPLET} {__version__}", "editeur": EDITEUR, "valide_le": s.valide_le,
             "valide_par": s.valide_par, "compte": asdict(s.compte), "periode": [en_json(s.debut), en_json(s.fin)],
             "sources": [{"fichier": Path(x).name, "sha256": h} for x, h in
                         ((s.banque.fichier, s.banque.empreinte), (s.compta.fichier, s.compta.empreinte))],
@@ -389,12 +390,17 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     @app.post("/api/ouvrir")
     def ouvrir(corps: dict = Body(...)):
         p = dans_espace(corps.get("chemin") or str(esp.racine))
-        if sys.platform == "win32":
-            os.startfile(p)  # type: ignore[attr-defined]  # noqa: S606
-        elif sys.platform == "darwin":
-            subprocess.Popen(["open", str(p)])
-        else:
-            subprocess.Popen(["xdg-open", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if not p.exists():
+            raise HTTPException(404, "Dossier introuvable")
+        systeme.ouvrir_dossier(p)
+        return {"ok": True, "chemin": str(p)}
+
+    @app.post("/api/ouvrir-lien")
+    def ouvrir_lien(corps: dict = Body(...)):
+        url = str(corps.get("url") or "")
+        if not systeme.lien_autorise(url):
+            raise HTTPException(400, "Lien refusé : seuls https, http et mailto sont ouverts")
+        systeme.ouvrir_lien(url)
         return {"ok": True}
 
     # ── Paramètres ──
@@ -495,7 +501,7 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
 
     @app.get("/api/version")
     def version():
-        return {"version": __version__, "editeur": EDITEUR}
+        return {"version": __version__, "produit": PRODUIT_COMPLET, "editeur": EDITEUR}
 
     # ── Interface et aide ──
     aide = chemin_ressource("aide")

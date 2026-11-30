@@ -9,7 +9,8 @@ from pathlib import Path
 from ..modeles import Cote, Releve
 from .disposition import reparer_par_solde
 
-EXTENSIONS = {".pdf", ".csv", ".txt", ".xlsx", ".xlsm", ".ofx"}  # .xls (Excel 97) : réenregistrer en .xlsx
+# .xls (Excel 97) : réenregistrer en .xlsx. MT940 : .sta/.mt940/.940 (ou .txt au contenu MT940). CAMT.053 : .xml.
+EXTENSIONS = {".pdf", ".csv", ".txt", ".xlsx", ".xlsm", ".ofx", ".sta", ".mt940", ".940", ".xml"}
 
 
 def empreinte(chemin: Path) -> str:
@@ -20,6 +21,13 @@ def empreinte(chemin: Path) -> str:
     return h.hexdigest()
 
 
+def _est_mt940(chemin: Path) -> bool:
+    from .mt940 import ressemble_mt940
+
+    with open(chemin, "rb") as f:
+        return ressemble_mt940(f.read(2048).decode("latin-1"))
+
+
 def lire_fichier(chemin: str | Path, indice: Cote | None = None,
                  progression: Callable[[int, int], None] | None = None) -> list[Releve]:
     chemin = Path(chemin)
@@ -28,6 +36,18 @@ def lire_fichier(chemin: str | Path, indice: Cote | None = None,
         from .pdf import lire_pdf
 
         releves = lire_pdf(str(chemin), indice, progression=progression)
+    elif ext == ".xml":
+        from .camt import lire_camt, ressemble_camt
+
+        with open(chemin, "rb") as f:
+            debut = f.read(4096)
+        if not ressemble_camt(debut):
+            raise ValueError(f"{chemin.name} : XML non reconnu (seuls les relevés ISO 20022 CAMT.052/053 sont lus).")
+        releves = lire_camt(chemin, indice)
+    elif ext in (".sta", ".mt940", ".940") or (ext == ".txt" and _est_mt940(chemin)):
+        from .mt940 import lire_mt940
+
+        releves = lire_mt940(chemin, indice)
     elif ext in EXTENSIONS:
         from .tableur import lire_tableur
 

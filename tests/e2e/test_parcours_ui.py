@@ -91,3 +91,30 @@ def test_parcours_utilisateur(page, url):
     page.goto(url + "/#historique")
     page.wait_for_selector("td:has-text('Testeur E2E')")
     assert not erreurs, erreurs
+
+
+def test_a_propos_et_aide(page, url):
+    """Bloc « À propos » (logo | texte, bouton en bas à droite) et aide intégrée réduite (si construite)."""
+    erreurs = []
+    page.on("pageerror", lambda e: erreurs.append(str(e)))
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(url + "/#parametres")
+    page.wait_for_selector(".a-propos")
+    assert "Easy Rappro" in page.inner_text(".a-propos-nom")
+    assert "Studio Facil par Emac SAH" in page.inner_text(".a-propos-texte")
+    carte = page.locator(".a-propos").bounding_box()
+    bouton = page.locator("#verif-maj").bounding_box()
+    assert carte["x"] + carte["width"] - (bouton["x"] + bouton["width"]) < 40  # aligné à droite
+    assert bouton["y"] > page.locator(".a-propos-texte").bounding_box()["y"]  # sous le texte
+    assert page.inner_text(".a-propos-sep").strip() == "|"
+
+    page.goto(url + "/#aide")
+    page.wait_for_selector("#vue h1, #vue iframe.aide")
+    if page.locator("iframe.aide").count():
+        cadre = page.frame_locator("iframe.aide")
+        cadre.locator("h1:has-text('Easy Rappro')").wait_for()
+        assert cadre.locator("video").count() == 1
+        menu = cadre.locator(".md-nav").first.inner_text()
+        assert "Guide utilisateur" in menu and "Documentation technique" in menu
+        assert "Business case" not in menu and "PRD" not in menu
+    assert not erreurs, erreurs

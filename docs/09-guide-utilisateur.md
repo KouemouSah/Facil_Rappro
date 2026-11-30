@@ -1,8 +1,8 @@
 # Guide utilisateur
 
-<span class="statut statut--valide">validé</span> · version 1.0 · novembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
+<span class="statut statut--valide">validé</span> · version 1.1 · novembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
 
-Facil_Rappro fait votre rapprochement bancaire en trois actions : **déposer**, **vérifier**, **valider**. Tout se passe sur votre ordinateur : vos relevés et votre comptabilité ne sont jamais envoyés sur Internet.
+Easy Rappro fait votre rapprochement bancaire en trois actions : **déposer**, **vérifier**, **valider**. Tout se passe sur votre ordinateur : vos relevés et votre comptabilité ne sont jamais envoyés sur Internet.
 
 !!! tip "Essayer sans rien installer"
     La <a href="../demo/index.html">démonstration en ligne</a> présente l'interface réelle sur des données fictives.
@@ -12,17 +12,19 @@ Facil_Rappro fait votre rapprochement bancaire en trois actions : **déposer**, 
 1. Téléchargez `Facil_Rappro_Setup_X.Y.Z.exe` depuis la [page des versions](https://github.com/KouemouSah/Facil_Rappro/releases/latest), ou demandez-le à votre service informatique.
 2. Double-cliquez sur le fichier. Si Windows affiche « Windows a protégé votre ordinateur », cliquez sur **Informations complémentaires**, puis **Exécuter quand même**. Faites-le uniquement si le fichier provient de la page officielle ou de votre service informatique.
 3. Suivez l'assistant (en français). **Aucun droit d'administrateur n'est nécessaire.** Cochez « Créer un raccourci sur le Bureau » si vous le souhaitez.
-4. À la fin, laissez cochée la case **Lancer Facil_Rappro**.
+4. À la fin, laissez cochée la case **Lancer Easy Rappro**.
 
 L'installation crée :
 
-- le raccourci **Facil_Rappro** dans le menu Démarrer, et sur le Bureau si vous l'avez demandé ;
-- le raccourci **Facil_Rappro — dossier de travail**, qui ouvre votre espace ;
+- le groupe **Easy Rappro** dans le menu Démarrer : l'application, le **dossier de travail**, le **guide utilisateur (PDF)** et la **fiche produit (PDF)** ; un raccourci sur le Bureau si vous l'avez demandé ;
 - l'espace de travail `Documents\Facil_Rappro`.
 
 ## 2. Premier lancement
 
 L'application s'ouvre dans sa propre fenêtre, sans barre d'adresse. C'est une page locale affichée par Microsoft Edge. Vous arrivez sur le **tableau de bord**.
+
+!!! tip "Le menu Aide"
+    Il présente une **vidéo d'une minute** (déposer, vérifier, valider), les accès rapides, ce guide, la documentation technique, et le guide et la fiche produit en **PDF**. Les liens vers Internet (démonstration, téléchargement) s'ouvrent dans votre navigateur.
 
 ![Tableau de bord : zones de dépôt des relevés bancaires et des extraits comptables, bouton « Lancer le rapprochement »](assets/captures/accueil.png)
 
@@ -69,13 +71,14 @@ Vous avez deux façons de faire, au choix :
 
 | À déposer | Dans | Formats |
 |---|---|---|
-| Le **relevé bancaire** de la période | Relevés bancaires | PDF (même scanné), CSV, Excel `.xlsx`, OFX |
+| Le **relevé bancaire** de la période | Relevés bancaires | PDF (même scanné), CSV, Excel `.xlsx`, OFX, SWIFT MT940 (`.sta`, `.mt940`, `.940`), ISO 20022 CAMT.053 (`.xml`) |
 | L'**extrait du grand livre** du compte banque (compte 521…), pour la **même période** | Extraits comptables | PDF (même scanné), CSV, Excel `.xlsx` |
 
 !!! tip "Bonnes pratiques"
     - Un PDF qui contient **à la fois** le relevé et le grand livre est accepté : chaque page est reconnue. Déposez-le dans l'une ou l'autre zone.
     - **Un fichier par compte bancaire.** Un PDF regroupant plusieurs comptes serait archivé en entier avec le premier compte validé.
-    - Préférez les relevés **téléchargés** (PDF natif, CSV, OFX) aux scans quand la banque les propose : la lecture est alors exacte.
+    - Préférez les relevés **téléchargés** (MT940, CAMT.053, OFX, CSV, PDF natif) aux scans quand la banque les propose : la lecture est alors exacte. Les formats MT940 et CAMT.053, proposés par la plupart des banques en ligne et des banques d'entreprise, sont les plus sûrs : soldes, sens et dates y sont structurés.
+    - Les en-têtes de colonnes en anglais (*Value date*, *Narrative*, *Withdrawals*, *Deposits*, *Balance*…) sont reconnus, tout comme les principales devises (XAF, XOF, EUR, USD, GBP, CHF, CAD, MAD, NGN, GHS, KES, ZAR, CNY, JPY…).
     - Pour un scan : 200 DPI minimum, page entière, sans annotation manuscrite sur les montants.
     - Un fichier Excel ancien (`.xls`) doit être réenregistré en `.xlsx`.
 
@@ -136,7 +139,7 @@ Le détail de chaque contrôle est donné dans les [spécifications § 8](05-spe
 
 ## 7. Saisir le rapprochement précédent (premier rapprochement d'un compte)
 
-La première fois qu'un compte est rapproché dans Facil_Rappro, l'application ne connaît pas votre dernier état validé. Le contrôle C1 l'indique (« i »).
+La première fois qu'un compte est rapproché dans Easy Rappro, l'application ne connaît pas votre dernier état validé. Le contrôle C1 l'indique (« i »).
 
 1. Dans la **Synthèse**, ouvrez **Rapprochement précédent**.
 2. Saisissez la date d'**arrêté** (par exemple le 31/08), le **solde banque rapproché** et le **solde comptable** de votre dernier état validé.
@@ -253,9 +256,9 @@ Les dossiers « à traiter » ne contiennent plus que ce qui reste à faire.
 
 ## 13. Mises à jour
 
-Au démarrage, si l'ordinateur est connecté, Facil_Rappro vérifie s'il existe une nouvelle version. Si c'est le cas, un bandeau **⬆ Version X.Y.Z disponible** apparaît. Cliquez sur **Installer** : l'application se ferme, se met à jour et redémarre. Rien n'est installé sans votre clic.
+Au démarrage, si l'ordinateur est connecté, Easy Rappro vérifie s'il existe une nouvelle version. Si c'est le cas, un bandeau **⬆ Version X.Y.Z disponible** apparaît. Cliquez sur **Installer** : l'application se ferme, se met à jour et redémarre. Rien n'est installé sans votre clic.
 
-Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mises à jour → Rechercher une mise à jour**. Seule la page publique des versions est consultée : aucune de vos données n'est envoyée.
+Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mises à jour → Rechercher une mise à jour** (bouton en bas à droite). Ce bloc indique aussi la version et l'éditeur : Studio Facil par Emac SAH, emacsah.com, sah@emacsah.com, +33 6 99 33 12 30. Seule la page publique des versions est consultée : aucune de vos données n'est envoyée.
 
 ## 14. Questions fréquentes
 
@@ -296,6 +299,7 @@ Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mise
 | C11 en anomalie | Même montant des deux côtés, à des dates trop éloignées | Pointez les deux lignes à la main (§ 9) |
 | « Le module OCR n'est pas installé » | Installation incomplète | Réinstallez la dernière version |
 | Fichier `.xls` illisible | Ancien format Excel | Ouvrez-le dans Excel et enregistrez-le en `.xlsx` |
+| « Ouvrir le dossier » semble sans effet | L'Explorateur s'ouvrait derrière la fenêtre de l'application (version 1.0.0) | Corrigé en 1.1 : la fenêtre est ramenée au premier plan et un message confirme l'ouverture |
 | La fenêtre ne s'ouvre pas | Edge absent ou bloqué | L'application s'ouvre alors dans le navigateur par défaut ; sinon ouvrez `http://127.0.0.1:8765/` |
 | L'application s'est fermée seule | Fenêtre fermée ou inactive plus de 90 s | Relancez-la ; vos brouillons sont conservés |
 | Avertissement SmartScreen à l'installation | Installateur non encore signé | Vérifiez la provenance, puis « Exécuter quand même » ; ou faites installer par votre service informatique |
