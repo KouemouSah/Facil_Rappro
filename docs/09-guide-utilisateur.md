@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-<span class="statut statut--valide">validé</span> · version 1.1 · novembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
+<span class="statut statut--valide">validé</span> · version 1.1.1 · novembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
 
 Easy Rappro fait votre rapprochement bancaire en trois actions : **déposer**, **vérifier**, **valider**. Tout se passe sur votre ordinateur : vos relevés et votre comptabilité ne sont jamais envoyés sur Internet.
 

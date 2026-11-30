@@ -18,13 +18,13 @@ Lecture des relevés (même scannés) · pointage · explication des écarts · 
 
 ## Télécharger
 
-Version **1.1.0** — les fichiers sont dans la [page des versions](https://github.com/KouemouSah/Facil_Rappro/releases/latest), rubrique **Assets** :
+Version **1.1.1** — les fichiers sont dans la [page des versions](https://github.com/KouemouSah/Facil_Rappro/releases/latest), rubrique **Assets** :
 
 | Fichier | Usage |
 |---|---|
-| [**Facil_Rappro_Setup_1.1.0.exe**](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.0/Facil_Rappro_Setup_1.1.0.exe) | Installateur Windows (par utilisateur, sans droits administrateur). Inclut le guide PDF et la fiche produit. |
-| [**facil-rappro-1.1.0.mcpb**](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.0/facil-rappro-1.1.0.mcpb) | Extension Claude Desktop : ouvrir le fichier, puis taper « rapprochement ». |
-| [SHA256SUMS.txt](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.0/SHA256SUMS.txt) | Empreintes de contrôle. |
+| [**Facil_Rappro_Setup_1.1.1.exe**](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.1/Facil_Rappro_Setup_1.1.1.exe) | Installateur Windows (par utilisateur, sans droits administrateur). Inclut le guide PDF et la fiche produit. |
+| [**facil-rappro-1.1.1.mcpb**](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.1/facil-rappro-1.1.1.mcpb) | Extension Claude Desktop : ouvrir le fichier, puis taper « rapprochement ». |
+| [SHA256SUMS.txt](https://github.com/KouemouSah/Facil_Rappro/releases/download/v1.1.1/SHA256SUMS.txt) | Empreintes de contrôle. |
 | [Guide utilisateur (PDF)](docs/assets/documents/Easy_Rappro_Guide_utilisateur.pdf) · [Fiche produit (PDF)](docs/assets/documents/Easy_Rappro_Fiche_commerciale.pdf) | Documentation à emporter. |
 
 ## Ce que fait Easy Rappro

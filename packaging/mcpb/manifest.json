@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "facil-rappro",
   "display_name": "Easy Rappro by Facil — Rapprochement bancaire",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Rapprochement bancaire automatisé, 100 % local. Claude supervise le processus sans jamais lire vos données.",
   "long_description": "Lancez la commande « rapprochement » : l'extension crée l'espace de travail local, lit vos relevés bancaires et extraits comptables (PDF, même scannés, Excel, CSV, OFX, MT940, CAMT.053), effectue le pointage, explique les écarts et prépare les écritures. Les outils ne renvoient au modèle que des indicateurs agrégés (nombres, codes de contrôle) : aucun libellé, montant ni numéro de compte. La revue et la validation se font dans l'interface locale. Le guide utilisateur et la fiche produit (PDF) sont fournis dans le dossier documentation de l'extension et ouverts par l'outil rappro_aide.",
   "author": { "name": "Studio Facil par Emac SAH", "email": "sah@emacsah.com", "url": "https://emacsah.com" },
