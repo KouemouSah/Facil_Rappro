@@ -84,6 +84,23 @@ def _annee(a: str) -> int:
     return n + 2000 if n < 100 else n
 
 
+_DATE_OCR = (re.compile(r"^(\d{2})[1lI|](\d{2})[/.\-](\d{4})$"), re.compile(r"^(\d{2})[/.\-](\d{2})[1lI|](\d{4})$"))
+
+
+def reparer_date_ocr(s: str) -> str:
+    """« 07109/2026 » → « 07/09/2026 » : barre oblique lue « 1 » par l'OCR. Inchangé si ce n'est pas le cas."""
+    t = s.strip()
+    if lire_date(t):
+        return s
+    for motif in _DATE_OCR:
+        m = motif.match(t)
+        if m:
+            candidat = f"{m[1]}/{m[2]}/{m[3]}"
+            if lire_date(candidat):
+                return candidat
+    return s
+
+
 def lire_date(s: str | date | None) -> date | None:
     if s is None:
         return None

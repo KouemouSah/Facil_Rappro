@@ -343,11 +343,11 @@ function ongletSynthese() {
       <details class="carte" ${c1 && c1.statut === "info" ? "open" : ""}><summary><b>Rapprochement précédent</b> <span class="muet petit">— active le contrôle de continuité des soldes</span></summary>
         <form id="f-prec" class="grille g3 mt">
           <div class="champ"><label for="p-fin">Arrêté au</label><input id="p-fin" type="date" value="${esc((prec.fin || "").slice(0, 10))}"></div>
-          <div class="champ"><label for="p-b">Solde banque rapproché</label><input id="p-b" type="text" inputmode="decimal" value="${esc(prec.solde_banque ?? "")}" placeholder="ex. 5 250 000"></div>
+          <div class="champ"><label for="p-b">Solde du relevé bancaire</label><input id="p-b" type="text" inputmode="decimal" value="${esc(prec.solde_banque ?? "")}" placeholder="ex. 5 250 000"></div>
           <div class="champ"><label for="p-c">Solde comptable</label><input id="p-c" type="text" inputmode="decimal" value="${esc(prec.solde_compta ?? "")}" placeholder="ex. 5 249 999,57"></div>
           <div><button class="btn btn-principal" type="submit">Enregistrer</button></div>
         </form>
-        <p class="muet petit">Après votre première validation, ces soldes sont repris automatiquement d'une période à l'autre.</p></details>
+        <p class="muet petit">Soldes de clôture (relevé et comptabilité) du dernier état validé. Leur différence est le total des suspens de cet état : elle est reportée et pointée sur l'opération bancaire qui la dénoue. Après votre première validation, soldes et suspens sont repris automatiquement.</p></details>
       <details class="carte"><summary><b>Compte rapproché</b> <span class="muet petit">— mémorisé pour les prochaines fois</span></summary>
         <form id="f-compte" class="grille g2 mt">
           <div class="champ"><label for="c-int">Intitulé</label><input id="c-int" type="text" value="${esc(s.compte.intitule)}"></div>

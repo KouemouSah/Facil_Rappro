@@ -142,8 +142,10 @@ Le détail de chaque contrôle est donné dans les [spécifications § 8](05-spe
 La première fois qu'un compte est rapproché dans Easy Rappro, l'application ne connaît pas votre dernier état validé. Le contrôle C1 l'indique (« i »).
 
 1. Dans la **Synthèse**, ouvrez **Rapprochement précédent**.
-2. Saisissez la date d'**arrêté** (par exemple le 31/08), le **solde banque rapproché** et le **solde comptable** de votre dernier état validé.
-3. Cliquez sur **Enregistrer**. Les contrôles C1 et C2 comparent alors les soldes d'ouverture.
+2. Saisissez la date d'**arrêté** (par exemple le 31/08), le **solde du relevé bancaire** et le **solde comptable** de votre dernier état validé, tels qu'ils figurent en haut de l'état.
+3. Cliquez sur **Enregistrer**. Les contrôles C1 et C2 comparent alors les soldes d'ouverture. Un écart de centimes seulement (grand livre tenu avec des décimales dans une devise qui n'en a pas) est accepté.
+
+**Les suspens de cet état sont repris automatiquement.** La différence entre les deux soldes saisis est le total des suspens de votre dernier état (par exemple un paiement de 275 000 comptabilisé mais pas encore débité par la banque). Easy Rappro la reporte en une ligne « Suspens du rapprochement précédent ». Cette ligne se pointe sur l'opération bancaire qui la dénoue, à n'importe quelle date de la période. Si elle reste non pointée, détaillez-la par un pointage manuel.
 
 **Ensuite, plus rien à saisir.** Chaque rapprochement validé transmet au suivant ses soldes et ses suspens.
 
@@ -231,7 +233,8 @@ Quand l'état vous convient, cliquez sur **✓ Valider et générer**. Vous pouv
 
 L'application :
 
-- produit l'**état PDF** (à faire signer : Établi par / Vérifié par / Approuvé par), le **classeur Excel** (8 onglets) et le **CSV d'écritures** ;
+- produit l'**état PDF** (à faire signer : Établi par / Vérifié par / Approuvé par), le **classeur Excel** (10 onglets) et le **CSV d'écritures** ;
+- ajoute, dans le PDF (pages en paysage) et dans Excel, la **présentation des banques** : l'état en comptes réciproques (« le compte … chez nous » face à « notre compte à la … », avec solde précédent, opérations, solde à rapprocher, régularisations et solde rapproché), puis le **compte général** du compte banque, écritures à passer comprises, avec solde progressif. Le nom de la banque vient du bloc **Compte rapproché** ;
 - déplace vos pièces sources dans le dossier du rapprochement ;
 - écrit un journal d'audit (`audit.json`) avec l'empreinte de chaque pièce.
 
