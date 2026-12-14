@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Callable
 from functools import lru_cache
 from statistics import median
@@ -128,7 +129,12 @@ def lire_pdf(chemin: str, indice: Cote | None = None, ocr: bool = True,
         if entete is None:
             # Page de garde, critères d'édition, ou suite sans en-tête répété.
             if courant is not None and entete_prec is not None and nature in (None, courant.cote):
-                entete = entete_prec
+                # L'ordonnée de l'en-tête de la page précédente ne vaut rien ici : la première opération de
+                # la page peut se trouver plus haut. On part du report de solde s'il existe, sinon du haut.
+                report = next((r for r in rangs if re.search(r"report|soldeau|anciensolde", compact(
+                    " ".join(m.texte for m in r)))), None)
+                y_depart = (min(m.y0 for m in report) - 1) if report else float("-inf")
+                entete = EnTete(y=y_depart, colonnes=dict(entete_prec.colonnes))
             else:
                 continue
         cote: Cote = nature or indice or "banque"

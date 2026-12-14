@@ -99,7 +99,7 @@ classDiagram
     id
     banque: list~id~
     compta: list~id~
-    mode: exact | combinaison | approche | manuel
+    mode: exact | combinaison | approche | frais | manuel
     score: float
     ecart: Decimal
     motif: str
@@ -175,9 +175,9 @@ Les étapes clés :
 
 1. **Mots positionnés.** PyMuPDF donne les mots natifs avec leurs coordonnées. Pour un scan, RapidOCR renvoie des boîtes avec texte et confiance. L'angle médian des mots longs sert à redresser la page s'il est inférieur à 0,15 rad. Une page majoritairement verticale (plus de 40 % des mots longs) est relue à 90° et 270°. `_score_orientation` retient le sens où l'en-tête est reconnu et où la colonne Date précède les montants.
 2. **Rangées.** Les mots sont regroupés par centre vertical, avec un seuil d'une demi-hauteur médiane.
-3. **En-tête.** `detecter_entete` retient la rangée qui reconnaît le plus de colonnes (vocabulaire `COLONNES`). Il faut au moins 3 colonnes, dont une date et une colonne numérique. Les paires de mots (« Solde débiteur ») et l'en-tête sur deux lignes sont gérés.
-4. **Affectation.** Un mot va à la colonne numérique ou textuelle la plus proche de son centre. Un nombre n'est pris pour un montant que si son **bord droit** atteint la colonne : les montants sont alignés à droite. Une date collée à du texte (« 29/09/26DTA… ») est éclatée (`eclater`). Une rangée sans date peut être un solde, un total ou la suite du libellé précédent. Après un total ou un solde final, les rangées sont « figées » : les pieds de page ne sont pas rattachés.
-5. **Documents multiples.** Les pages sont regroupées par nature. Une page sans en-tête reprend l'en-tête de la précédente. Les pages d'états déjà établis sont ignorées.
+3. **En-tête.** `detecter_entete` retient la rangée qui reconnaît le plus de colonnes (vocabulaire `COLONNES`). Il faut au moins 3 colonnes, dont une date et une colonne numérique. Les paires de mots (« Solde débiteur ») et l'en-tête sur deux lignes sont gérés. Un en-tête abîmé par un cachet ou l'OCR (« Gredit », « Debil ») est reconnu par rapprochement approché (rapidfuzz ≥ 80, avec 10 points d'avance sur le deuxième candidat).
+4. **Affectation.** Un mot va à la colonne numérique ou textuelle la plus proche de son centre. Un nombre n'est pris pour un montant que si son **bord droit** atteint la colonne : les montants sont alignés à droite. Une date collée à du texte (« 29/09/26DTA… ») est éclatée (`eclater`). Une date dont la barre oblique est lue « 1 » (« 07109/2026 ») est réparée (`texte.reparer_date_ocr`) : sans cela, la ligne entière était perdue. Une rangée sans date peut être un solde, un total ou la suite du libellé précédent. Une suite de libellé n'est rattachée que si elle est proche de la ligne précédente (au plus 2,2 interlignes). Un pied de page (« Page 1 sur 2 », « Siège social ») fige la page. Après un total ou un solde final, les rangées sont aussi « figées ».
+5. **Documents multiples.** Les pages sont regroupées par nature. Une page sans en-tête reprend les colonnes de la précédente, mais pas son ordonnée : la lecture part du « report de solde » s'il existe, sinon du haut de la page. Avant, une première opération située plus haut que l'en-tête de la page 1 était perdue. Les pages d'états déjà établis sont ignorées.
 
 **Formats bancaires normalisés.** Ils sont lus sans heuristique de mise en page, côté banque, convention « flux » (crédit − débit) :
 
@@ -196,6 +196,9 @@ pour chaque ligne i :
     sinon si b connu et s.solde connu et | |s.solde − b| − s.montant | ≤ 0,01 et b ≠ prec :
         orienter(ligne, b − prec)                 # solde confirmé par la suivante → montant corrigé
         alerte « montant corrigé par le solde courant »
+    sinon si a = 0 et b connu et b ≠ prec :
+        orienter(ligne, b − prec)                 # montant illisible, même sur plusieurs lignes de suite
+        alerte « montant illisible, déduit du solde courant »
     sinon si a > 0 :
         solde ← prec + flux                       # montant cru, solde recalculé
         alerte « solde corrigé » ou « solde absent, recalculé »
@@ -205,22 +208,25 @@ pour chaque ligne i :
 si clôture absente : clôture ← prec ; sinon si écart > 0,01 : alerte sur le document
 ```
 
-L'idée est d'utiliser **la redondance du relevé** : chaque solde courant est une somme de contrôle de la ligne. Une erreur de lecture isolée, sur un montant ou sur un solde, est détectée et corrigée. Deux erreurs consécutives sont seulement signalées. Les alertes de ligne alimentent les contrôles C3c et C4c. C'est ce qui permet d'affirmer, sur le pilote, que 100 % des lignes lues par OCR sont confirmées.
+L'idée est d'utiliser **la redondance du relevé** : chaque solde courant est une somme de contrôle de la ligne. Une erreur de lecture isolée, sur un montant ou sur un solde, est détectée et corrigée. Plusieurs montants illisibles de suite sont déduits de leurs soldes ; l'ensemble reste vérifié par C3/C4 (ouverture + mouvements = clôture). Les alertes de ligne alimentent les contrôles C3c et C4c. C'est ce qui permet d'affirmer, sur le pilote, que 100 % des lignes lues par OCR sont confirmées.
 
 ## 5. Moteur
 
 | Fonction | Rôle |
 |---|---|
-| `pointer(banque, compta, p, deja)` | 3 passes : exact 1↔1 glouton par score, combinaisons 1↔n / n↔1 (pool de 16, taille ≤ 4), approché ≤ tolérance |
+| `pointer(banque, compta, p, deja)` | 4 passes : exact 1↔1 glouton par score, combinaisons 1↔n / n↔1 (pool de 16, taille ≤ 4), approché ≤ tolérance, puis **frais inclus** : la banque a retenu en plus un montant de frais déjà vu sur le relevé (≤ 5 % de l'opération), écart porté par le pointage. Un suspens reporté (`R*`) se pointe sans limite de fenêtre de dates |
+| `report_ouverture(s, p)` | Rapprochement précédent sans suspens détaillés (soldes saisis, ou aucun) : l'écart d'ouverture banque − compta, arrondi à la devise et supérieur à la tolérance, devient la ligne `RC0` côté comptabilité |
 | `nouvelle_session(compte, b, c, p, precedent)` | Insère les suspens reportés (`RB*`, `RC*`), pointe, classe, journalise |
-| `classer(s, p)` | Correspondance probable (C11), puis règles ordonnées pour la banque, suspens pour la comptabilité ; respecte `manuel` |
-| `etat(s, p)` | Soldes rapprochés, écart, statut, écart d'ouverture, taux de pointage |
-| `ecritures(s)` | Regroupement par (compte, libellé, catégorie), écritures équilibrées |
+| `classer(s, p)` | Correspondance probable (C11), commission jumelle (même libellé, ±1 jour, montant au moins 20 fois plus petit qu'une autre sortie → frais), puis règles ordonnées pour la banque, suspens pour la comptabilité ; respecte `manuel` |
+| `etat(s, p)` | Soldes rapprochés, écart, statut, écart d'ouverture, taux de pointage ; les frais inclus (`ecarts_frais`) sont des ajustements comptables |
+| `ecritures(s, p)` | Regroupement par (compte, libellé, catégorie), écritures équilibrées, frais inclus compris |
 | `controles(s, p)` | C1 à C11 et leurs sous-contrôles |
 | `explication(s, p)` | Texte d'analyse en français, chiffré |
 | `pointer_manuellement`, `depointer`, `reclasser`, `relancer` | Ajustements utilisateur, tous tracés par `Session.trace` |
 | `suspens_pour_suite(s)` | Report vers la période suivante |
 | `vue_complete(s, p)` | Objet unique consommé par l'interface et les rapports |
+| `rapports.etat_comptes_reciproques(vue)` | Présentation des banques : « le compte … chez nous » (52, solde débiteur au débit) face à « notre compte à la … » (relevé, solde créditeur au crédit) ; solde précédent, opérations, solde à rapprocher, régularisations (frais et agios regroupés par nature, opérations à identifier détaillées), totaux, solde rapproché. Page paysage du PDF et onglet Excel |
+| `rapports.compte_general(vue)` | Compte banque façon grand livre : ouverture, écritures lues, écritures « À PASSER », solde progressif, total des mouvements. Page paysage du PDF et onglet Excel |
 
 **Complexité.**
 
@@ -343,7 +349,8 @@ L'invite `rapprochement` porte des **règles de supervision**. Le modèle suit l
 | `tests/test_moteur.py` | Lecture des montants et des dates, affichage, import CSV/Excel/PDF texte (identique au CSV), rapprochement complet, contrôles, pointage et dépointage manuels, reclassement conservé, sérialisation aller-retour, report des suspens, OCR d'un relevé scanné fictif |
 | `tests/test_api.py` | Espace créé automatiquement, parcours complet par l'API, report vers la période suivante, sécurité (hôte, chemins), interface servie |
 | `tests/test_mcp.py` | Outils MCP : résultat attendu et **absence de fuite** |
-| `tests/test_donnees_reelles.py` | Pièces réelles (`datas/`, non versionné) : nombres de lignes, soldes d'ouverture et de clôture, 17 correspondances, écritures 6318/6745, solde rapproché et écart résiduel identiques au rapprochement du comptable, C3/C4/C3b/C4b/C5 conformes. Ignoré en CI. |
+| `tests/test_robustesse.py` | Défauts relevés sur un cas réel, reproduits sur données fictives : date « 07109/2026 », en-tête « Gredit », pied de page, page sans en-tête, montants illisibles consécutifs, suspens d'ouverture (saisi, absent, détaillé, centimes), commission jumelle, paiement débité frais compris |
+| `tests/test_donnees_reelles.py` | Pièces réelles (`datas/`, non versionné), un cas par `datas/attendu_*.json` : nombres de lignes, soldes d'ouverture et de clôture, correspondances, écritures, solde rapproché et écart résiduel identiques au rapprochement du comptable, C3/C4/C3b/C4b/C5 conformes. Ignoré en CI. |
 | `tests/e2e/test_parcours_ui.py` | Playwright : lance l'application réelle (ou une version installée via `FACIL_RAPPRO_URL`) et parcourt l'interface |
 | `tests/test_formats.py` | MT940 (deux pages fusionnées, plusieurs relevés, annulations, `.txt`), CAMT.053 (v2 et v8, IBAN, écriture en attente écartée, annulation), refus des XML à DOCTYPE et des XML non CAMT, rapprochement complet équilibré à partir du MT940 et du CAMT, devises et décimales, synonymes de colonnes (français et anglais) |
 | `tests/fixtures/generer.py` | Génère le jeu **fictif** : CSV, XLSX, PDF texte, PDF scanné, MT940 (`.sta`) et CAMT.053 (`.xml`), avec correspondances, remise n↔1, frais, agios, chèque en suspens et virement non identifié |

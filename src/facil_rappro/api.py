@@ -31,6 +31,7 @@ from .moteur import (
     pointer_manuellement,
     reclasser,
     relancer,
+    report_ouverture,
     session_depuis_json,
     session_en_json,
     suspens_pour_suite,
@@ -303,6 +304,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         s.precedent = prec
         esp.stockage.ecrire(f"precedent:{s.compte.id}", prec)
         s.trace("rapprochement précédent saisi", **prec)
+        report_ouverture(s, esp.stockage.parametres())  # l'écart d'ouverture devient un suspens reporté
+        relancer(s, esp.stockage.parametres())
         sauver(s)
         return vue(s)
 
