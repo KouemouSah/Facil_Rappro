@@ -12,8 +12,19 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 from statistics import median
 
+from rapidfuzz import fuzz
+
 from ..modeles import ZERO, Cote, Ligne, Releve
-from ..texte import commence_par_date, compact, dates_dans, lire_date, lire_montant, norm, ressemble_montant
+from ..texte import (
+    commence_par_date,
+    compact,
+    dates_dans,
+    lire_date,
+    lire_montant,
+    norm,
+    reparer_date_ocr,
+    ressemble_montant,
+)
 
 
 @dataclass
@@ -63,6 +74,11 @@ NUMERIQUES = {"debit", "credit", "solde", "solde_debit", "solde_credit", "montan
 TEXTES = {"libelle", "reference", "piece", "lettrage"}
 RE_SOLDE = re.compile(r"(solde|report|ancien|nouveau)")
 RE_TOTAL = re.compile(r"^(total|totaux|cumul)")
+# Pied de page : « Page 1 sur 2 », « 1/2 »… — jamais une suite de libellé.
+RE_PIED = re.compile(r"\bpage\s*\d+\s*(sur|/|de|of)\s*\d+|\bsede\s*social|\bsiege\s*social")
+# En-têtes abîmés par un cachet ou l'OCR (« Gredit », « Debil ») : rapprochement approché des mots usuels.
+_ENTETES_APPROCHES = {"date": "date", "libelle": "libelle", "debit": "debit", "credit": "credit", "solde": "solde",
+                      "montant": "montant", "valeur": "date_valeur"}
 
 
 def colonne_de(texte: str) -> str | None:
@@ -70,6 +86,10 @@ def colonne_de(texte: str) -> str | None:
     for cle, motif in COLONNES:
         if motif.match(c):
             return cle
+    if 4 <= len(c) <= 9:
+        scores = sorted(((fuzz.ratio(c, mot), cle) for mot, cle in _ENTETES_APPROCHES.items()), reverse=True)
+        if scores[0][0] >= 80 and scores[0][0] - scores[1][0] >= 10:
+            return scores[0][1]
     return None
 
 
@@ -243,11 +263,17 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
     x_date = entete.centre("date")
     largeur_date = max(entete.colonnes["date"][1] - entete.colonnes["date"][0], 40)
     fige = False  # après un total ou un solde final, plus de suite de libellé (pieds de page)
+    y_prec: float | None = None  # rangée de la dernière opération lue
+    pas: list[float] = []  # interlignes observés entre opérations
     for rangee in rangs:
         y = median([m.yc for m in rangee])
         if y <= entete.y + 2:
             continue
         mots: list[Mot] = [e for m in rangee for e in eclater(m)]
+        for m in mots:
+            if abs(m.xc - x_date) < 2.5 * largeur_date or "date_valeur" in entete.colonnes and \
+                    abs(m.xc - entete.centre("date_valeur")) < 2.5 * largeur_date:
+                m.texte = reparer_date_ocr(m.texte)
         texte_rangee = " ".join(m.texte for m in mots)
         dates_col = [m for m in mots if lire_date(m.texte) and abs(m.xc - x_date) < 2.5 * largeur_date
                      and _plus_proche(m.xc, entete, set(entete.colonnes)) in ("date", "date_valeur")
@@ -296,7 +322,10 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
                     if dates_dans(texte_rangee):
                         info[f"date_{cle}"] = dates_dans(texte_rangee)[-1]
                     fige = fige or cle == "cloture"
-            elif lignes and libelle and not montants and not fige and len(libelle) > 3:
+            elif RE_PIED.search(n):
+                fige = True  # pied de page : la suite de la page n'appartient plus au tableau
+            elif lignes and libelle and not montants and not fige and len(libelle) > 3 and \
+                    (y_prec is None or y - y_prec <= 2.2 * (median(pas) if pas else 3 * max(m.h for m in rangee))):
                 lignes[-1].libelle = (lignes[-1].libelle + " " + libelle).strip()
             continue
         dates.sort()
@@ -325,6 +354,9 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
             solde=_solde(montants, cote), confiance=round(min(conf) if conf else 1.0, 2), page=page,
         )
         lignes.append(ligne)
+        if y_prec is not None:
+            pas.append(y - y_prec)
+        y_prec = y
     return lignes, info
 
 
@@ -367,6 +399,11 @@ def reparer_par_solde(rel: Releve, tolerance: Decimal = Decimal("0.01")) -> None
             ancien = ligne.montant
             _orienter(ligne, b - prec)
             ligne.alertes.append(f"montant corrigé par le solde courant (lu : {ancien})")
+        elif a == 0 and b is not None and b != prec:
+            # Montant illisible (souvent plusieurs lignes de suite) : le solde courant le donne.
+            # Le contrôle de cohérence (ouverture + mouvements = clôture) vérifie l'ensemble.
+            _orienter(ligne, b - prec)
+            ligne.alertes.append("montant illisible, déduit du solde courant")
         elif a > 0:
             attendu = prec + ligne.flux
             if b is not None and b != attendu:

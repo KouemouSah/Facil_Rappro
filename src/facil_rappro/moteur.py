@@ -9,8 +9,8 @@ import itertools
 import re
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import date, datetime
-from decimal import Decimal
+from datetime import date, datetime, timedelta
+from decimal import ROUND_HALF_UP, Decimal
 
 from rapidfuzz import fuzz
 
@@ -51,6 +51,18 @@ REGLES_DEFAUT: list[Regle] = [
     Regle(r".", "Encaissement à identifier", "4711", "Encaissement à identifier", "entree"),
     Regle(r".", "Décaissement à identifier", "4711", "Décaissement à identifier", "sortie"),
 ]
+
+
+CATEGORIE_FRAIS = "Frais et commissions bancaires"
+
+
+def regle_frais(p: Parametres) -> Regle:
+    """Règle des frais bancaires (celle de l'utilisateur si elle existe)."""
+    return next((r for r in p.regles if r.categorie == CATEGORIE_FRAIS), REGLES_DEFAUT[1])
+
+
+def arrondi(v: Decimal, decimales: int) -> Decimal:
+    return v.quantize(Decimal(1).scaleb(-decimales), rounding=ROUND_HALF_UP)
 
 
 @dataclass
@@ -115,6 +127,11 @@ def _score(b: Ligne, c: Ligne) -> float:
     return round(100 - 1.5 * jours + 25 * _sim_ref(b, c) + 10 * sim, 1)
 
 
+def _fenetre(a: Ligne, b: Ligne, p: Parametres) -> int:
+    """Un suspens reporté de la période précédente peut se dénouer à n'importe quelle date de la période."""
+    return 10**6 if a.id.startswith("R") or b.id.startswith("R") else p.fenetre_jours
+
+
 def pointer(banque: list[Ligne], compta: list[Ligne], p: Parametres,
             deja: list[Pointage] | None = None) -> list[Pointage]:
     """Pointage automatique. Les pointages manuels existants (`deja`) sont conservés."""
@@ -131,7 +148,7 @@ def pointer(banque: list[Ligne], compta: list[Ligne], p: Parametres,
     cand = []
     for b in lb:
         for c in par_flux.get(b.flux, []):
-            if _ecart_jours(b, c) <= p.fenetre_jours:
+            if _ecart_jours(b, c) <= _fenetre(b, c, p):
                 cand.append((_score(b, c), b.id, c.id))
     cand.sort(key=lambda t: (-t[0], t[1], t[2]))
     for score, bid, cid in cand:
@@ -149,7 +166,7 @@ def pointer(banque: list[Ligne], compta: list[Ligne], p: Parametres,
                 continue
             pool = [a for a in autres if a.id not in pris_autres and a.montant > 0
                     and (a.flux > 0) == (s.flux > 0) and a.montant < s.montant
-                    and _ecart_jours(s, a) <= p.fenetre_jours]
+                    and _ecart_jours(s, a) <= _fenetre(s, a, p)]
             pool.sort(key=lambda a: _ecart_jours(s, a))
             pool = pool[:16]
             trouve = None
@@ -174,13 +191,35 @@ def pointer(banque: list[Ligne], compta: list[Ligne], p: Parametres,
             continue
         meilleurs = [(abs(b.flux - c.flux), _ecart_jours(b, c), c) for c in compta
                      if c.id not in pris_c and c.montant > 0 and (c.flux > 0) == (b.flux > 0)
-                     and abs(b.flux - c.flux) <= p.tolerance_arrondi and _ecart_jours(b, c) <= p.fenetre_jours]
+                     and abs(b.flux - c.flux) <= p.tolerance_arrondi and _ecart_jours(b, c) <= _fenetre(b, c, p)]
         if meilleurs:
             ecart, _, c = min(meilleurs, key=lambda t: (t[0], t[1]))
             pris_b.add(b.id)
             pris_c.add(c.id)
             pointages.append(Pointage(_id(), [b.id], [c.id], "approche", 70.0, b.flux - c.flux,
                                       f"Écart d'arrondi de {ecart}"))
+
+    # 4) Montant augmenté de frais bancaires : la banque prélève « paiement + commission » en une seule ligne
+    # (ou crédite un encaissement net de frais). L'écart doit être un montant de frais déjà vu sur le relevé.
+    rf = regle_frais(p)
+    montants_frais = {b.montant for b in banque if b.flux < 0 and b.montant > 0 and rf.s_applique(b)}
+    for b in banque:
+        if b.id in pris_b or b.montant == 0 or not montants_frais:
+            continue
+        cands = []
+        for c in compta:
+            if c.id in pris_c or c.montant == 0 or (c.flux > 0) != (b.flux > 0):
+                continue
+            frais = c.flux - b.flux  # ce que la banque a retenu en plus
+            if frais in montants_frais and 0 < frais <= Decimal("0.05") * c.montant \
+                    and _ecart_jours(b, c) <= _fenetre(b, c, p):
+                cands.append((_ecart_jours(b, c), frais, c))
+        if cands:
+            _, frais, c = min(cands, key=lambda t: (t[0], t[1], t[2].id))
+            pris_b.add(b.id)
+            pris_c.add(c.id)
+            pointages.append(Pointage(_id(), [b.id], [c.id], "frais", 80.0, b.flux - c.flux,
+                                      f"Montant comptabilisé hors frais bancaires de {frais}"))
     return pointages
 
 
@@ -235,10 +274,58 @@ def nouvelle_session(compte: Compte, banque: Releve, compta: Releve, p: Parametr
                 ligne.id = f"R{'B' if cote == 'banque' else 'C'}{i}"
                 ligne.alertes = [*ligne.alertes, "reporté de la période précédente"]
                 cible.lignes.insert(i - 1, ligne)
+    report_ouverture(s, p)
     s.pointages = pointer(banque.lignes, compta.lignes, p)
     classer(s, p)
     s.trace("rapprochement automatique", pointages=len(s.pointages))
     return s
+
+
+LIGNE_OUVERTURE = "RC0"
+
+
+def report_ouverture(s: Session, p: Parametres) -> None:
+    """Suspens d'ouverture non détaillé.
+
+    Quand le rapprochement précédent n'a pas été fait dans Easy Rappro (soldes saisis à la main, ou aucun), ses
+    suspens sont inconnus. L'écart entre les soldes d'ouverture banque et comptabilité EST leur total : on le
+    reporte en une ligne côté comptabilité (paiement non encore débité si la banque est au-dessus), qui se
+    pointera sur l'opération bancaire qui le dénoue. Les centimes (écart ≤ tolérance) restent un arrondi.
+    """
+    s.compta.lignes = [ligne for ligne in s.compta.lignes if ligne.id != LIGNE_OUVERTURE]
+    prec = s.precedent or {}
+    if "suspens_banque" in prec or "suspens_compta" in prec:
+        return  # suspens détaillés par un rapprochement validé
+    if prec.get("solde_banque") not in (None, "") and prec.get("solde_compta") not in (None, ""):
+        ecart = Decimal(str(prec["solde_banque"])) - Decimal(str(prec["solde_compta"]))
+    elif s.banque.solde_ouverture is not None and s.compta.solde_ouverture is not None:
+        ecart = s.banque.solde_ouverture - s.compta.solde_ouverture
+    else:
+        return
+    ecart = arrondi(ecart, DECIMALES.get(s.compte.devise or s.banque.devise, 2))
+    if abs(ecart) <= p.tolerance_arrondi:
+        return
+    jour = lire_date(prec.get("fin")) or (s.debut - timedelta(days=1) if s.debut else None)
+    s.compta.lignes.insert(0, Ligne(
+        id=LIGNE_OUVERTURE, cote="compta", date=jour,
+        libelle="Suspens du rapprochement précédent (écart entre soldes d'ouverture)",
+        debit=-ecart if ecart < 0 else ZERO, credit=ecart if ecart > 0 else ZERO,
+        alertes=["reporté de la période précédente",
+                 "total des suspens précédents : à détailler si l'opération bancaire qui le dénoue n'est pas trouvée"]))
+
+
+def _commission_de(ligne: Ligne, banque: list[Ligne]) -> Ligne | None:
+    """Commission prélevée à côté d'une opération : même libellé, même jour, montant très inférieur
+    (ex. « MAD MEME AGENCE 41 » 4 250 000 puis « MAD MEME AGENCE 41 » 9 800)."""
+    cle = compact(ligne.libelle)
+    if ligne.flux >= 0 or not cle or not ligne.date:
+        return None
+    for o in banque:
+        if o is ligne or o.flux >= 0 or o.montant < 20 * ligne.montant or not o.date:
+            continue
+        if abs((o.date - ligne.date).days) <= 1 and fuzz.ratio(cle, compact(o.libelle)) >= 90:
+            return o
+    return None
 
 
 def non_pointees(s: Session) -> tuple[list[Ligne], list[Ligne]]:
@@ -267,6 +354,12 @@ def classer(s: Session, p: Parametres) -> None:
                                        "action": "suspens", "jumelle": [j.id for j in jumelles]}
             continue
         regle = next((r for r in p.regles if r.s_applique(ligne)), None)
+        principale = _commission_de(ligne, s.banque.lignes) if regle and regle.compte == "4711" else None
+        if principale is not None:
+            rf = regle_frais(p)
+            s.classements[ligne.id] = {"categorie": rf.categorie, "compte": rf.compte, "libelle": rf.libelle,
+                                       "action": rf.action, "motif": f"Commission sur « {principale.libelle} »"}
+            continue
         if regle:
             s.classements[ligne.id] = {"categorie": regle.categorie, "compte": regle.compte,
                                        "libelle": regle.libelle, "action": regle.action}
@@ -289,12 +382,14 @@ def etat(s: Session, p: Parametres) -> dict:
 
     a_passer = [ligne for ligne in nb if s.classements.get(ligne.id, {}).get("action") == "a_comptabiliser"]
     autres_b = [ligne for ligne in nb if ligne not in a_passer]
+    frais_inclus = ecarts_frais(s, p)
     cote_compta = {
         "solde": c_cloture,
-        "ajustements": [_ajust(ligne, s) for ligne in a_passer],
+        "ajustements": [_ajust(ligne, s) for ligne in a_passer] + frais_inclus,
         "a_justifier": [_ajust(ligne, s) for ligne in autres_b],
     }
-    cote_compta["solde_rapproche"] = c_cloture + sum((ligne.flux for ligne in nb), ZERO)
+    cote_compta["solde_rapproche"] = (c_cloture + sum((ligne.flux for ligne in nb), ZERO)
+                                      + sum((a["flux"] for a in frais_inclus), ZERO))
     cote_banque = {
         "solde": b_cloture,
         "ajustements": [_ajust(ligne, s) for ligne in nc],
@@ -322,6 +417,21 @@ def etat(s: Session, p: Parametres) -> dict:
     }
 
 
+def ecarts_frais(s: Session, p: Parametres) -> list[dict]:
+    """Frais retenus par la banque dans une opération pointée en mode « frais » : à comptabiliser."""
+    idx = s.index()
+    rf = regle_frais(p)
+    out = []
+    for pt in s.pointages:
+        if pt.mode != "frais" or not pt.ecart or not pt.banque or pt.banque[0] not in idx:
+            continue
+        b = idx[pt.banque[0]]
+        out.append({"id": f"{b.id}~frais", "date": b.date, "libelle": f"Frais inclus dans « {b.libelle} »",
+                    "flux": pt.ecart, "categorie": rf.categorie, "compte": rf.compte, "action": "a_comptabiliser",
+                    "pointage": pt.id, "libelle_compte": rf.libelle})
+    return out
+
+
 def _ajust(ligne: Ligne, s: Session) -> dict:
     c = s.classements.get(ligne.id, {})
     return {"id": ligne.id, "date": ligne.date, "libelle": ligne.libelle, "flux": ligne.flux,
@@ -337,7 +447,7 @@ def libelle_periode(debut: date | None, fin: date | None) -> str:
     return f"{MOIS_COURTS[debut.month - 1]}-{MOIS_COURTS[fin.month - 1]} {fin:%y}"
 
 
-def ecritures(s: Session) -> list[dict]:
+def ecritures(s: Session, p: Parametres | None = None) -> list[dict]:
     """Regroupe les lignes « à comptabiliser » par compte : une écriture équilibrée par catégorie."""
     nb, _ = non_pointees(s)
     groupes: dict[tuple[str, str, str], list[Ligne]] = {}
@@ -347,6 +457,9 @@ def ecritures(s: Session) -> list[dict]:
             continue
         cle = (c.get("compte") or "471", c.get("libelle") or c.get("categorie", ""), c.get("categorie", ""))
         groupes.setdefault(cle, []).append(ligne)
+    for a in ecarts_frais(s, p or Parametres()):
+        groupes.setdefault((a["compte"], a["libelle_compte"], a["categorie"]), []).append(
+            Ligne(id=a["id"], cote="banque", date=a["date"], libelle=a["libelle"], debit=-a["flux"]))
     out = []
     banque = s.compte.compte_comptable or s.compta.numero_compte or "521"
     periode = libelle_periode(s.debut, s.fin).upper()
@@ -386,6 +499,10 @@ def controles(s: Session, p: Parametres) -> list[dict]:
                 ajoute(code, f"Continuité du solde d'ouverture ({cote})", "ok",
                        f"Le solde d'ouverture {f(rel.solde_ouverture)} est égal au solde du rapprochement précédent "
                        f"({fmt_date(lire_date(s.precedent.get('fin')))}).")
+            elif arrondi(rel.solde_ouverture, dec) == arrondi(attendu, dec):
+                ajoute(code, f"Continuité du solde d'ouverture ({cote})", "ok",
+                       f"Le solde d'ouverture {fmt_montant(rel.solde_ouverture, 2)} est égal, à l'arrondi près, au "
+                       f"solde du rapprochement précédent {f(attendu)} (décimales tenues en comptabilité).")
             else:
                 ajoute(code, f"Continuité du solde d'ouverture ({cote})", "erreur",
                        f"Solde d'ouverture {f(rel.solde_ouverture)} ≠ solde du rapprochement précédent {f(attendu)}.")
@@ -496,7 +613,7 @@ def explication(s: Session, p: Parametres) -> list[str]:
         return f"{fmt_montant(v, dec)} {devise}".strip()
 
     nb, nc = non_pointees(s)
-    ecr = ecritures(s)
+    ecr = ecritures(s, p)
     txt = [
         f"Rapprochement du compte {s.compte.intitule or s.banque.numero_compte} "
         f"(compte comptable {s.compte.compte_comptable or s.compta.numero_compte}) pour la période du "
@@ -513,6 +630,10 @@ def explication(s: Session, p: Parametres) -> list[str]:
         details = "; ".join(f"{cat} : {len(ls)} opération(s) pour {f(sum((x.montant for x in ls), ZERO))}"
                             for cat, ls in par_cat.items())
         txt.append(f"{len(nb)} opération(s) figurent à la banque mais pas encore en comptabilité — {details}.")
+    inclus = ecarts_frais(s, p)
+    if inclus:
+        txt.append(f"{len(inclus)} paiement(s) ont été débités par la banque frais compris : les frais retenus "
+                   f"({f(sum((-a['flux'] for a in inclus), ZERO))}) sont à comptabiliser.")
     if ecr:
         txt.append("Écritures à passer : " + "; ".join(
             f"{x['libelle']} — débit {x['mouvements'][0]['compte']} / crédit {x['mouvements'][1]['compte']} "
@@ -577,6 +698,7 @@ def suspens_pour_suite(s: Session) -> dict:
     e_b = s.banque.solde_cloture
     passees = sum((x.flux for x in nb if s.classements.get(x.id, {}).get("action") == "a_comptabiliser"), ZERO)
     # Les écritures passées à la date de fin modifient le solde d'ouverture comptable de la période suivante.
+    passees += sum((a["flux"] for a in ecarts_frais(s, Parametres())), ZERO)  # frais inclus, comptabilisés
     e_c = (s.compta.solde_cloture or ZERO) + passees
     return {"fin": s.fin, "solde_banque": e_b, "solde_compta": e_c,
             "suspens_banque": [en_json(x) for x in report_b if s.classements.get(x.id, {}).get("action") != "a_comptabiliser"],
@@ -633,6 +755,6 @@ def vue_complete(s: Session, p: Parametres) -> dict:
         "session": session_en_json(s),
         "etat": en_json(etat(s, p)),
         "controles": controles(s, p),
-        "ecritures": en_json(ecritures(s)),
+        "ecritures": en_json(ecritures(s, p)),
         "explication": explication(s, p),
     }
