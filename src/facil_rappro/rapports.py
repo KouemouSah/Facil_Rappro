@@ -45,6 +45,104 @@ def lignes_index(vue: dict) -> dict:
     return {ligne["id"]: ligne for ligne in s["banque"]["lignes"] + s["compta"]["lignes"]}
 
 
+# ── Présentation « comptes réciproques » (état des banques) ────────────────
+def _dc(flux: Decimal, entree_au_debit: bool) -> tuple[Decimal | None, Decimal | None]:
+    """Flux signé → (débit, crédit) dans le compte voulu."""
+    v = abs(flux)
+    if not v:
+        return None, None
+    return (v, None) if (flux > 0) == entree_au_debit else (None, v)
+
+
+def etat_comptes_reciproques(vue: dict) -> dict:
+    """État de rapprochement présenté comme dans les cabinets : « le compte banque chez nous » (compte 52, solde
+    débiteur au débit) face à « notre compte à la banque » (relevé, solde créditeur au crédit).
+
+    Chaque côté : solde à rapprocher, régularisations (opérations connues de l'autre côté seulement), totaux,
+    solde rapproché. Les frais et agios sont regroupés par nature ; les opérations à identifier sont détaillées.
+    """
+    s, e = vue["session"], vue["etat"]
+    debut, fin = _d(s["debut"]), _d(s["fin"])
+    D = lambda v: Decimal(str(v)) if v is not None else Decimal(0)  # noqa: E731
+    lignes_c = [x for x in s["compta"]["lignes"] if not x["id"].startswith("R")]
+    lignes_b = [x for x in s["banque"]["lignes"] if not x["id"].startswith("R")]
+
+    def cote(nom: str, rel: dict, lignes: list[dict], solde: Decimal, regs: list[tuple], entree_au_debit: bool) -> dict:
+        rangs = []
+        if rel.get("solde_ouverture") is not None:
+            o = D(rel["solde_ouverture"])
+            rangs.append({"date": debut, "libelle": "Solde précédent", "type": "info",
+                          "debit": _dc(o, entree_au_debit)[0], "credit": _dc(o, entree_au_debit)[1]})
+            rangs.append({"date": fin, "libelle": f"Opérations au {fmt_date(fin)}", "type": "info",
+                          "debit": sum((D(x["debit"]) for x in lignes), Decimal(0)) or None,
+                          "credit": sum((D(x["credit"]) for x in lignes), Decimal(0)) or None})
+        d0, c0 = _dc(solde, entree_au_debit)
+        rangs.append({"date": fin, "libelle": "Solde à rapprocher", "type": "solde", "debit": d0, "credit": c0})
+        td, tc = Decimal(0), Decimal(0)
+        for jour, libelle, flux in regs:
+            d, c = _dc(flux, entree_au_debit)
+            td += d or 0
+            tc += c or 0
+            rangs.append({"date": jour, "libelle": libelle, "type": "regularisation", "debit": d, "credit": c})
+        rangs.append({"date": None, "libelle": "Total régularisations", "type": "total", "debit": td, "credit": tc})
+        rapproche = solde + sum((f for _, _, f in regs), Decimal(0))
+        d1, c1 = _dc(rapproche, entree_au_debit)
+        rangs.append({"date": fin, "libelle": "Solde rapproché", "type": "solde", "debit": d1, "credit": c1})
+        return {"titre": nom, "rangs": rangs, "solde_rapproche": rapproche}
+
+    # Régularisations en comptabilité : opérations de la banque absentes de nos livres.
+    regs_c: list[tuple] = []
+    groupes: dict[str, list] = {}
+    for a in e["compta"]["ajustements"] + e["compta"]["a_justifier"]:
+        flux = D(a["flux"])
+        if a.get("compte") and a.get("compte") != "4711" and a.get("action") == "a_comptabiliser":
+            groupes.setdefault(a["categorie"], []).append(flux)
+        else:
+            regs_c.append((_d(a["date"]), a["libelle"] or a["categorie"], flux))
+    periode = f"{debut:%m/%y}–{fin:%m/%y}" if debut and fin else ""
+    regs_c = [(fin, f"{cat} {periode}".strip() + (f" ({len(v)} op.)" if len(v) > 1 else ""), sum(v, Decimal(0)))
+              for cat, v in groupes.items()] + regs_c
+    # Régularisations à la banque : nos écritures pas encore passées par la banque (suspens).
+    regs_b = [(_d(a["date"]), a["libelle"], D(a["flux"])) for a in e["banque"]["ajustements"]]
+
+    banque = s["compte"].get("banque") or "BANQUE"
+    gauche = cote(f"LE COMPTE {banque.upper()} CHEZ NOUS", s["compta"], lignes_c, D(e["compta"]["solde"]), regs_c, True)
+    droite = cote(f"NOTRE COMPTE À LA {banque.upper()}", s["banque"], lignes_b, D(e["banque"]["solde"]), regs_b, False)
+    return {"gauche": gauche, "droite": droite, "ecart": gauche["solde_rapproche"] - droite["solde_rapproche"],
+            "compte_comptable": s["compte"].get("compte_comptable") or s["compta"].get("numero_compte", ""),
+            "numero_bancaire": s["banque"].get("numero_compte") or s["compte"].get("numero_bancaire", "")}
+
+
+def compte_general(vue: dict) -> list[dict]:
+    """Le compte banque (52) tel qu'un grand livre : solde d'ouverture, écritures lues, écritures à passer
+    proposées (marquées), solde progressif, total des mouvements."""
+    s = vue["session"]
+    D = lambda v: Decimal(str(v)) if v is not None else Decimal(0)  # noqa: E731
+    debut, fin = _d(s["debut"]), _d(s["fin"])
+    solde = D(s["compta"].get("solde_ouverture"))
+    banque = s["compte"].get("compte_comptable") or s["compta"].get("numero_compte", "")
+    rangs = [{"date": debut, "piece": "", "libelle": f"Solde au {fmt_date(debut)}", "type": "solde",
+              "debit": None, "credit": None, "solde": solde}]
+    td, tc = Decimal(0), Decimal(0)
+    mouvements = [(_d(x["date"]), x.get("piece") or "", x["libelle"], D(x["debit"]), D(x["credit"]), "ecriture",
+                   x.get("reference") or "")
+                  for x in s["compta"]["lignes"] if not x["id"].startswith("R")]
+    for x in vue["ecritures"]:
+        for m in x["mouvements"]:
+            if m["compte"] == banque:
+                mouvements.append((_d(x["date"]) or fin, "À PASSER", m["libelle"], D(m["debit"]), D(m["credit"]),
+                                   "a_passer", f"contrepartie {x['mouvements'][0 if m is x['mouvements'][1] else 1]['compte']}"))
+    for jour, piece, libelle, debit, credit, type_, ref in mouvements:
+        solde += debit - credit
+        td += debit
+        tc += credit
+        rangs.append({"date": jour, "piece": piece, "libelle": libelle, "reference": ref, "type": type_,
+                      "debit": debit or None, "credit": credit or None, "solde": solde})
+    rangs.append({"date": None, "piece": "", "libelle": f"Total des mouvements du {fmt_date(debut)} au {fmt_date(fin)}",
+                  "type": "total", "debit": td, "credit": tc, "solde": solde})
+    return rangs
+
+
 # ── Excel ───────────────────────────────────────────────────────────────────
 def excel(vue: dict, entreprise: dict, chemin: Path) -> Path:
     from openpyxl import Workbook
@@ -138,6 +236,49 @@ def excel(vue: dict, entreprise: dict, chemin: Path) -> Path:
     ws.cell(ligne, 1, f"Généré par {PRODUIT_COMPLET} {__version__} — {EDITEUR['copyright']} — "
                       f"{datetime.now():%d/%m/%Y %H:%M}").font = Font(color=GRIS, size=8, italic=True)
 
+    # 1 bis. Présentation des banques : comptes réciproques, puis compte général du compte banque.
+    er = etat_comptes_reciproques(vue)
+    ws = wb.create_sheet("État (comptes réciproques)")
+    ligne = entete(ws, "État de rapprochement — comptes réciproques")
+    g, d = er["gauche"]["rangs"], er["droite"]["rangs"]
+    rangs = [[er["gauche"]["titre"], None, None, None, er["droite"]["titre"], None, None, None]]
+    for k in range(max(len(g), len(d))):
+        rang = []
+        for r in (g[k] if k < len(g) else None, d[k] if k < len(d) else None):
+            rang += [r["date"], r["libelle"], _n(r["debit"]) or None, _n(r["credit"]) or None] if r else [None] * 4
+        rangs.append(rang)
+    tableau(ws, ligne, ["Dates", "Libellés", "Débit", "Crédit", "Dates", "Libellés", "Débit", "Crédit"], rangs,
+            {2, 3, 6, 7}, [12, 44, 16, 16, 12, 44, 16, 16])
+    ws.merge_cells(start_row=ligne + 1, start_column=1, end_row=ligne + 1, end_column=4)
+    ws.merge_cells(start_row=ligne + 1, start_column=5, end_row=ligne + 1, end_column=8)
+    for j in (1, 5):
+        ws.cell(ligne + 1, j).font = gras
+        ws.cell(ligne + 1, j).alignment = Alignment(horizontal="center")
+    for k in range(max(len(g), len(d))):
+        for col, cote in ((1, g), (5, d)):
+            if k < len(cote) and cote[k]["type"] in ("solde", "total"):
+                for j in range(col, col + 4):
+                    ws.cell(ligne + 2 + k, j).font = gras
+    fin_l = ligne + len(rangs) + 2
+    ws.cell(fin_l, 1, "Écart entre soldes rapprochés").font = gras
+    ws.cell(fin_l, 3, _n(er["ecart"])).number_format = "#,##0.00"
+
+    ws = wb.create_sheet("Compte général")
+    ligne = entete(ws, "Compte général — compte banque après écritures à passer")
+    cg = compte_general(vue)
+    rangs = [[r["date"], r["piece"], r["libelle"], r.get("reference", ""), _n(r["debit"]) or None,
+              _n(r["credit"]) or None, _n(r["solde"]) if r["solde"] >= 0 else None,
+              -_n(r["solde"]) if r["solde"] < 0 else None] for r in cg]
+    tableau(ws, ligne, ["Date", "Pièce", "Libellé", "Référence", "Débit", "Crédit", "Solde débiteur",
+                        "Solde créditeur"], rangs, {4, 5, 6, 7}, [12, 18, 44, 24, 16, 16, 18, 18])
+    for i, r in enumerate(cg, start=1):
+        if r["type"] == "a_passer":
+            for j in range(1, 9):
+                ws.cell(ligne + i, j).font = Font(italic=True, color=couleur)
+        elif r["type"] in ("solde", "total"):
+            for j in range(1, 9):
+                ws.cell(ligne + i, j).font = gras
+
     # 2. Écritures à passer
     ws = wb.create_sheet("Écritures à passer")
     ligne = entete(ws, "Écritures à passer en comptabilité")
@@ -225,15 +366,19 @@ def csv_ecritures(vue: dict, chemin: Path) -> Path:
 # ── PDF ─────────────────────────────────────────────────────────────────────
 def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = None) -> Path:
     from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.pagesizes import A4, landscape
     from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
     from reportlab.lib.units import mm
     from reportlab.platypus import (
+        BaseDocTemplate,
         CondPageBreak,
+        Frame,
         Image,
         KeepTogether,
+        NextPageTemplate,
+        PageBreak,
+        PageTemplate,
         Paragraph,
-        SimpleDocTemplate,
         Spacer,
         Table,
         TableStyle,
@@ -257,7 +402,7 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
 
     def pied(canvas, doc):
         canvas.saveState()
-        w, h = A4
+        w, h = canvas._pagesize
         canvas.setStrokeColor(couleur)
         canvas.setLineWidth(2)
         canvas.line(15 * mm, h - 12 * mm, w - 15 * mm, h - 12 * mm)
@@ -400,9 +545,86 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
     elements.append(table(data, [18 * mm, 49 * mm, 18 * mm, 49 * mm, 24 * mm, 22 * mm],
                           styles_sup=[("ALIGN", (4, 0), (4, -1), "RIGHT")]))
 
-    doc = SimpleDocTemplate(str(chemin), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=17 * mm,
-                            bottomMargin=19 * mm, title="État de rapprochement bancaire",
-                            author=entreprise.get("nom") or "", creator=f"{PRODUIT_COMPLET} {__version__} — {EDITEUR['mention']}")
+    elements += _pages_presentation_banque(vue, entreprise, f, corps, petit, h1, h2, cell, table, couleur, mm,
+                                           NextPageTemplate, PageBreak, Paragraph, Spacer, Table, devise)
+
+    doc = BaseDocTemplate(str(chemin), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=17 * mm,
+                          bottomMargin=19 * mm, title="État de rapprochement bancaire",
+                          author=entreprise.get("nom") or "", creator=f"{PRODUIT_COMPLET} {__version__} — {EDITEUR['mention']}")
+    lw, lh = landscape(A4)
+    doc.addPageTemplates([
+        PageTemplate("portrait", [Frame(15 * mm, 19 * mm, A4[0] - 30 * mm, A4[1] - 36 * mm, id="p")], onPage=pied,
+                     pagesize=A4),
+        PageTemplate("paysage", [Frame(15 * mm, 19 * mm, lw - 30 * mm, lh - 36 * mm, id="l")], onPage=pied,
+                     pagesize=landscape(A4)),
+    ])
     chemin.parent.mkdir(parents=True, exist_ok=True)
-    doc.build(elements, onFirstPage=pied, onLaterPages=pied)
+    doc.build(elements)
     return chemin
+
+
+def _pages_presentation_banque(vue, entreprise, f, corps, petit, h1, h2, cell, table, couleur, mm,
+                               NextPageTemplate, PageBreak, Paragraph, Spacer, Table, devise) -> list:
+    """Pages paysage : état en comptes réciproques, puis compte général du compte banque."""
+    from reportlab.lib import colors
+
+    s = vue["session"]
+    er = etat_comptes_reciproques(vue)
+    gris_trait = colors.HexColor("#9AA394")
+    out = [NextPageTemplate("paysage"), PageBreak(),
+           Paragraph(f"État de rapprochement bancaire du {fmt_date(_d(s['debut']))} au {fmt_date(_d(s['fin']))}", h1),
+           Paragraph(f"Compte n° <b>{er['numero_bancaire']}</b> — compte comptable <b>{er['compte_comptable']}</b>"
+                     f" — devise {devise} — présentation en comptes réciproques", corps), Spacer(1, 4 * mm)]
+    g, d = er["gauche"]["rangs"], er["droite"]["rangs"]
+    data = [[er["gauche"]["titre"], "", "", "", er["droite"]["titre"], "", "", ""],
+            ["Dates", "Libellés", "Débit", "Crédit", "Dates", "Libellés", "Débit", "Crédit"]]
+    styles = []
+    for k in range(max(len(g), len(d))):
+        rang = []
+        for cote in (g, d):
+            r = cote[k] if k < len(cote) else None
+            rang += [fmt_date(r["date"]) if r and r["date"] else "", Paragraph(r["libelle"], cell) if r else "",
+                     f(r["debit"]) if r and r["debit"] else "", f(r["credit"]) if r and r["credit"] else ""]
+            if r and r["type"] in ("solde", "total"):
+                col = 0 if cote is g else 4
+                styles += [("FONTNAME", (col, k + 2), (col + 3, k + 2), "Helvetica-Bold"),
+                           ("BACKGROUND", (col, k + 2), (col + 3, k + 2), colors.HexColor("#" + FOND))]
+        data.append(rang)
+    largeurs = [19 * mm, 62 * mm, 26 * mm, 26 * mm] * 2
+    t = table(data, largeurs, gras_lignes=(), styles_sup=[
+        ("SPAN", (0, 0), (3, 0)), ("SPAN", (4, 0), (7, 0)), ("ALIGN", (0, 0), (-1, 1), "CENTER"),
+        ("BACKGROUND", (0, 1), (-1, 1), colors.HexColor("#" + FOND)), ("TEXTCOLOR", (0, 1), (-1, 1), colors.black),
+        ("FONTNAME", (0, 1), (-1, 1), "Helvetica-Bold"),
+        ("ALIGN", (2, 2), (3, -1), "RIGHT"), ("ALIGN", (6, 2), (7, -1), "RIGHT"),
+        ("LINEAFTER", (3, 0), (3, -1), 1.2, couleur), ("BOX", (0, 0), (-1, -1), 0.6, gris_trait),
+        ("INNERGRID", (0, 1), (-1, -1), 0.25, gris_trait), *styles])
+    t.repeatRows = 2
+    out.append(t)
+    ecart = er["ecart"]
+    out += [Spacer(1, 3 * mm), Paragraph(
+        f"Solde rapproché chez nous : <b>{f(er['gauche']['solde_rapproche'])}</b> — solde rapproché à la banque : "
+        f"<b>{f(er['droite']['solde_rapproche'])}</b> — écart : <b>{fmt_montant(ecart, 2)}</b> {devise}", corps)]
+
+    # Compte général du compte banque après les écritures à passer.
+    rangs = compte_general(vue)
+    out += [PageBreak(), Paragraph("Compte général — compte banque après écritures à passer", h1),
+            Paragraph(f"Compte <b>{er['compte_comptable']}</b> — {s['compte'].get('intitule') or ''} — du "
+                      f"{fmt_date(_d(s['debut']))} au {fmt_date(_d(s['fin']))} — devise {devise}. Les écritures "
+                      "« À PASSER » sont celles proposées par le rapprochement (en italique).", petit), Spacer(1, 3 * mm)]
+    data = [["Date", "Pièce", "Libellé", "Référence", "Débit", "Crédit", "Solde débiteur", "Solde créditeur"]]
+    styles = []
+    for i, r in enumerate(rangs, start=1):
+        solde = r["solde"]
+        lib = f"<i>{r['libelle']}</i>" if r["type"] == "a_passer" else r["libelle"]
+        data.append([fmt_date(r["date"]) if r["date"] else "", r["piece"], Paragraph(lib, cell),
+                     Paragraph(r.get("reference", ""), cell), f(r["debit"]) if r["debit"] else "",
+                     f(r["credit"]) if r["credit"] else "", f(solde) if solde >= 0 else "", f(-solde) if solde < 0 else ""])
+        if r["type"] == "a_passer":
+            styles.append(("FONTNAME", (0, i), (-1, i), "Helvetica-Oblique"))
+            styles.append(("TEXTCOLOR", (0, i), (-1, i), couleur))
+        if r["type"] in ("solde", "total"):
+            styles += [("FONTNAME", (0, i), (-1, i), "Helvetica-Bold"),
+                       ("BACKGROUND", (0, i), (-1, i), colors.HexColor("#" + FOND))]
+    out.append(table(data, [18 * mm, 30 * mm, 75 * mm, 42 * mm, 26 * mm, 26 * mm, 25 * mm, 25 * mm],
+                     styles_sup=[("ALIGN", (4, 0), (-1, -1), "RIGHT"), *styles]))
+    return out
