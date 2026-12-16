@@ -82,7 +82,7 @@ Ce dossier capitalise les savoirs mobilisés par Facil_Rappro. Chaque domaine pr
 
 - **Local-first** : la donnée et le calcul restent sur le poste ; le réseau est optionnel.
 - **Application web locale** : un serveur HTTP sur la boucle locale, plus une fenêtre de navigateur en mode application. On obtient une interface moderne sans Electron, et donc sans embarquer un second Chromium.
-- **Cycle de vie** : port libre, détection d'une instance existante, arrêt à l'inactivité par signe de vie.
+- **Cycle de vie** : port libre, détection d'une instance existante, arrêt à la fermeture de la fenêtre (adieu par `sendBeacon`, délai de grâce pour un rechargement) plutôt qu'au silence, que Windows provoque en endormant une fenêtre inactive.
 - **Persistance embarquée** : SQLite, cache adressé par contenu (SHA-256).
 - **Architecture hexagonale légère** : un domaine pur (moteur) et des adaptateurs (API, MCP, import, stockage).
 

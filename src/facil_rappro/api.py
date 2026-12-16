@@ -20,6 +20,7 @@ from pathlib import Path
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.background import BackgroundTask
 
 from . import EDITEUR, PRODUIT_COMPLET, __version__, mises_a_jour, rapports, systeme
 from . import journal as J
@@ -379,7 +380,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     def api_pointer(sid: str, corps: dict = Body(...)):
         s, _ = charger(sid, modification=True)
         try:
-            pointer_manuellement(s, corps.get("banque", []), corps.get("compta", []), esp.stockage.parametres())
+            pointer_manuellement(s, corps.get("banque", []), corps.get("compta", []), esp.stockage.parametres(),
+                                 frais=bool(corps.get("frais")))
         except (ValueError, KeyError) as e:
             raise HTTPException(400, str(e)) from e
         sauver(s)
@@ -521,8 +523,9 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         os.close(fd)
         sortie = Path(nom)
         rapports.pdf(vue(s), esp.stockage.entreprise(), sortie, chemin_ressource("facil_rappro/web/assets/logo-facil.png"))
+        # Affiché dans l'application (cadre intégré) ; le fichier temporaire est supprimé une fois envoyé.
         return FileResponse(sortie, media_type="application/pdf", filename=f"Apercu_{rapports.nom_fichier(vue(s))}.pdf",
-                            content_disposition_type="inline")
+                            content_disposition_type="inline", background=BackgroundTask(sortie.unlink, missing_ok=True))
 
     @app.post("/api/sessions/{sid}/valider")
     def valider(sid: str, corps: dict = Body(default={})):
@@ -710,6 +713,11 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     @app.post("/api/mise-a-jour/installer")
     def installer_maj():
         return mises_a_jour.telecharger_et_installer()
+
+    @app.post("/api/au-revoir")
+    def au_revoir():
+        """La fenêtre se ferme (pagehide) : le lanceur arrête le serveur peu après, sauf rechargement."""
+        return {"ok": True}
 
     @app.get("/api/version")
     def version():

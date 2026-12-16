@@ -45,7 +45,7 @@ python -m facil_rappro.launcher --espace ./espace-dev --port 8800 --permanent
 | `--port N` | Port préféré (8765 par défaut). S'il est occupé par une autre application, un port libre est choisi. Si Facil_Rappro y répond déjà, la fenêtre existante est simplement rouverte. |
 | `--espace CHEMIN` | Dossier de l'espace de travail |
 | `--sans-fenetre` | Serveur seul, sans ouvrir l'interface |
-| `--permanent` | Ne pas s'arrêter quand l'interface est fermée. Par défaut, l'arrêt a lieu après 90 s sans requête. |
+| `--permanent` | Ne pas s'arrêter quand l'interface est fermée. Par défaut, l'arrêt a lieu 20 s après la fermeture de la fenêtre (adieu `POST /api/au-revoir`), ou après 12 h sans aucune requête. |
 | `--version` | Affiche la version |
 
 L'API documentée (Swagger) est servie sur `http://127.0.0.1:<port>/api/docs`.
@@ -145,7 +145,7 @@ Facil_Rappro/
 │   ├── espace.py              dossiers, découverte, appariement, archivage
 │   ├── rapports.py            Excel (8 onglets), PDF, CSV d'import
 │   ├── api.py                 FastAPI (127.0.0.1), routes, service de l'interface et de l'aide
-│   ├── launcher.py            serveur + fenêtre Edge --app, arrêt à l'inactivité
+│   ├── launcher.py            serveur + fenêtre Edge --app, arrêt à la fermeture de la fenêtre
 │   ├── mises_a_jour.py        releases GitHub
 │   ├── mcp_serveur.py         v2 : serveur MCP (outils à retour agrégé)
 │   └── web/                   interface : index.html, app.js, styles.css, demo.js, assets/
