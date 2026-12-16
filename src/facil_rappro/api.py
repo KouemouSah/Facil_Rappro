@@ -379,7 +379,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     def api_pointer(sid: str, corps: dict = Body(...)):
         s, _ = charger(sid, modification=True)
         try:
-            pointer_manuellement(s, corps.get("banque", []), corps.get("compta", []), esp.stockage.parametres())
+            pointer_manuellement(s, corps.get("banque", []), corps.get("compta", []), esp.stockage.parametres(),
+                                 frais=bool(corps.get("frais")))
         except (ValueError, KeyError) as e:
             raise HTTPException(400, str(e)) from e
         sauver(s)

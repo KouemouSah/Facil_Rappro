@@ -227,3 +227,12 @@ iframe.aide { width: 100%; height: calc(100vh - 140px); border: 1px solid var(--
 .a-propos-by { font-weight: 500; color: var(--accent-texte); }
 .a-propos-actions { display: flex; justify-content: flex-end; align-items: center; gap: 12px; margin-top: 14px; }
 @media (max-width: 640px) { .a-propos-corps { flex-wrap: wrap; } .a-propos-sep { display: none; } }
+
+/* Écarts à traiter : décomposition de l'écart, groupes, barre d'action groupée */
+.ecart-part { display: grid; grid-template-columns: 130px 1fr auto; gap: 12px; align-items: start; padding: 10px 0; border-top: 1px solid var(--filet); }
+.ecart-part-montant { font-weight: 700; font-size: 16px; text-align: right; }
+.groupe-tete { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: var(--surface-2); border: 1px solid var(--filet); border-bottom: 0; border-radius: 10px 10px 0 0; }
+.groupe-ecart .tableau-cadre { border-radius: 0 0 10px 10px; }
+tr.sous-total td { background: var(--surface-2); font-weight: 600; font-size: 12px; color: var(--texte-2); }
+.barre-lot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--accent); background: var(--accent-doux); border-radius: 10px; }
+@media (max-width: 720px) { .ecart-part { grid-template-columns: 1fr; } .ecart-part-montant { text-align: left; } }

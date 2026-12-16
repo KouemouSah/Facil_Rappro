@@ -178,6 +178,12 @@ Les étapes clés :
 2. **Rangées.** Les mots sont regroupés par centre vertical, avec un seuil d'une demi-hauteur médiane.
 3. **En-tête.** `detecter_entete` retient la rangée qui reconnaît le plus de colonnes (vocabulaire `COLONNES`). Il faut au moins 3 colonnes, dont une date et une colonne numérique. Les paires de mots (« Solde débiteur ») et l'en-tête sur deux lignes sont gérés. Un en-tête abîmé par un cachet ou l'OCR (« Gredit », « Debil ») est reconnu par rapprochement approché (rapidfuzz ≥ 80, avec 10 points d'avance sur le deuxième candidat).
 4. **Affectation.** Un mot va à la colonne numérique ou textuelle la plus proche de son centre. Un nombre n'est pris pour un montant que si son **bord droit** atteint la colonne : les montants sont alignés à droite. Une date collée à du texte (« 29/09/26DTA… ») est éclatée (`eclater`). Une date dont la barre oblique est lue « 1 » (« 07109/2026 ») est réparée (`texte.reparer_date_ocr`) : sans cela, la ligne entière était perdue. Une rangée sans date peut être un solde, un total ou la suite du libellé précédent. Une suite de libellé n'est rattachée que si elle est proche de la ligne précédente (au plus 2,2 interlignes). Un pied de page (« Page 1 sur 2 », « Siège social ») fige la page. Après un total ou un solde final, les rangées sont aussi « figées ».
+4f. **Exemplaires multiples (1.2.4).** Un PDF peut contenir le même document imprimé plusieurs fois (grand livre avant et après les écritures de régularisation). `un_seul_exemplaire` découpe les pages d'un document : une page qui recommence par les mêmes premières écritures (date et montant des trois premières) ouvre un nouvel exemplaire. Le plus complet est gardé (le dernier à égalité) ; soldes et totaux sont repris de ses pages (`infos_pages`) ; les identifiants sont renumérotés ; une note dit quelles pages sont écartées, et une alerte est ajoutée si les exemplaires diffèrent. Avant, un dossier réel comptait trois fois son grand livre (300 M de débits lus pour 100 M imprimés).
+
+4g. **Dates rognées, toutes formes (1.2.4).** Tout fragment court du côté Date (plus proche de la colonne Date que du libellé et de la date de valeur) contenant un chiffre et un séparateur (« 705/ », « /06/0 », « D2/2026 ») est une date rognée si la rangée a une date de valeur et un montant. `reparer_date_ocr` corrige aussi « 00703/2026 » → « 07/03/2026 ».
+
+4h. **Échelle après relecture (1.2.4).** Les mots d'une page relue à 300 dpi sont ramenés à l'échelle de `DPI_OCR` : la page suivante sans en-tête hérite de ses colonnes. Sans cela, toutes ses rangées tombaient hors colonnes.
+
 4c. **Zéro perte silencieuse (1.2.3).** Une rangée qui porte un débit, un crédit ou un montant mais qui n'est ni une opération, ni un solde, ni un total, ni un pied de page n'est plus écartée sans trace : `extraire_lignes` la renvoie dans `info["non_lues"]`, et elle devient une alerte du document (« rangée chiffrée non interprétée »), visible sur le tableau de bord et dans **Données lues**.
 
 4d. **Relecture des pages incohérentes (1.2.3).** `ruptures()` lit la page, applique la réparation par le solde (§ 4.1) et compte ce qu'elle ne sait pas trancher : un solde écrasé que la ligne suivante ne confirme pas, ou une ligne incertaine. S'il en reste, la page est relue à 300 dpi et l'on garde la lecture qui a le moins de ruptures. Un montant corrigé et confirmé par la ligne suivante ne déclenche rien : sur les trois dossiers réels de référence, aucune relecture inutile.
@@ -247,6 +253,19 @@ L'idée est d'utiliser **la redondance du relevé** : chaque solde courant est u
 
 **Score de la passe 1** : `100 − 1,5 × jours + 25 × réf + 10 × similarité` (voir RG-10). Le terme de référence domine volontairement : un n° de pièce ou de facture commun l'emporte sur la proximité de date.
 
+### 5.x Analyse de l'écart (1.2.4)
+
+`analyse_ecart(s, p)` est servie dans la vue (`analyse_ecart`). Les lignes non pointées figurent de part et d'autre de l'état, donc pointer ne change jamais l'écart. Il vaut exactement :
+
+`écart = écart d'ouverture − Σ écarts des pointages (hors mode frais) − incohérence(banque) + incohérence(compta)`
+
+où `incohérence(doc) = clôture lue − (ouverture lue + Σ flux des lignes propres)`. Chaque terme non nul devient une part, avec explication, onglet cible et, pour les incohérences, des indices (`_indices_lecture` : ligne de même montant, du double, écart divisible par 9). Un reste non nul, qui ne devrait pas exister, est affiché « Part non expliquée ». Vérifié sur un dossier réel (hors dépôt) : la somme des parts redonne l'écart affiché par la 1.2.3, et la part de lecture correspond exactement aux lignes non lues.
+
+`verifications()` liste ce qui ne change pas l'écart mais fausserait les écritures :
+- quasi-correspondances (même sens, ≤ 3 %, ≤ 7 jours), avec proposition « Pointer avec frais » si la banque a débité plus ;
+- écriture comptable globale de frais (agios, frais, commissions) dont le montant est entre la moitié et le double des frais bancaires proposés ;
+- opérations au compte d'attente 4711.
+
 ## 6. Tâche d'analyse et concurrence
 
 `POST /api/analyser` démarre `analyser_fond` dans un thread *daemon*. Un verrou empêche deux analyses simultanées. L'état (`en_cours`, `message`, `avance`, `total`, `erreur`, `resultat`) est exposé par `GET /api/tache` et sondé par l'interface toutes les 1,2 s. Un fichier en erreur n'interrompt pas les autres ; il remonte dans `resultat.erreurs`. Les documents non appariés remontent dans `resultat.orphelins`.
@@ -265,7 +284,7 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | DELETE | `/api/fichiers?chemin=` | Supprime un fichier (chemin contrôlé dans l'espace) |
 | GET | `/api/sessions/{sid}` | Vue complète : session, état, contrôles, écritures, explication, entreprise, dossier |
 | DELETE | `/api/sessions/{sid}` | Supprime un **brouillon** (sans effet sur un validé) |
-| POST | `/api/sessions/{sid}/pointer` | `{banque: [ids], compta: [ids]}` → pointage manuel (400 si ligne déjà pointée ou côté vide) |
+| POST | `/api/sessions/{sid}/pointer` | `{banque: [ids], compta: [ids], frais?}` → pointage manuel (400 si ligne déjà pointée ou côté vide). `frais: true` et montants différents : mode `frais`, la différence devient une écriture de frais bancaires (`ecarts_frais`) ; le pointage reste manuel (`est_manuel`) et survit à la relance |
 | DELETE | `/api/sessions/{sid}/pointages/{pid}` | Dépointage d'un ensemble, désigné par son identifiant ou son **code de lettrage** ; 404 s'il n'existe pas |
 | PUT | `/api/sessions/{sid}/lignes/{lid}` | Correction d'une ligne lue (`date`, `date_valeur`, `libelle`, `piece`, `reference`, `debit`, `credit`) ; `{}` la confirme (`verifiee`). Montant ou date changés : lettrage défait puis pointage relancé. 400 si valeur illisible ou débit et crédit à la fois |
 | POST | `/api/sessions/{sid}/lignes` | `{cote, date, debit|credit, …}` → ligne ajoutée à la main (`MB1`, `MC1`…), pointage relancé |

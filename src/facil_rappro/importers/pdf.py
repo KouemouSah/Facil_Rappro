@@ -152,7 +152,14 @@ def _verticaux(mots: list[Mot]) -> float:
 
 def _ocr(page, rotation: int, memo: dict, dpi: int = DPI_OCR) -> list[Mot]:
     memo["passes"] = memo.get("passes", 0) + 1
-    return _redresse(_ocr_image_brute(_image(page, dpi, rotation)))
+    mots = _redresse(_ocr_image_brute(_image(page, dpi, rotation)))
+    if dpi != DPI_OCR:
+        # Coordonnées ramenées à l'échelle habituelle : une page relue en haute résolution transmet ses colonnes
+        # à la page suivante (sans en-tête), lue, elle, à DPI_OCR.
+        k = DPI_OCR / dpi
+        for m in mots:
+            m.x0, m.y0, m.x1, m.y1 = m.x0 * k, m.y0 * k, m.x1 * k, m.y1 * k
+    return mots
 
 
 def ruptures(mots: list[Mot]) -> tuple[int, int] | None:
@@ -264,6 +271,60 @@ def _score_orientation(mots: list[Mot]) -> float:
 
 
 
+def _signature(lignes: list, n: int = 3) -> tuple:
+    return tuple((ligne.date, ligne.flux) for ligne in lignes[:n])
+
+
+def un_seul_exemplaire(r: Releve, infos_pages: dict, notes: list[str], nom: str) -> None:
+    """Un même document imprimé plusieurs fois dans le PDF (grand livre avant et après les écritures de
+    régularisation, copie jointe à chaque état) : ses écritures seraient comptées deux ou trois fois. Une page qui
+    recommence par les mêmes premières écritures que le début du document ouvre un nouvel exemplaire. On garde
+    le plus complet (le dernier à égalité), et l'on note les pages écartées."""
+    pages = sorted({ligne.page for ligne in r.lignes if ligne.page is not None})
+    if len(pages) < 2:
+        return
+    par_page = {p: [ligne for ligne in r.lignes if ligne.page == p] for p in pages}
+    debut = _signature(par_page[pages[0]])
+    if len(debut) < 2:
+        return
+    exemplaires: list[list[int]] = [[pages[0]]]
+    for p in pages[1:]:
+        if _signature(par_page[p], len(debut)) == debut:
+            exemplaires.append([p])
+        else:
+            exemplaires[-1].append(p)
+    if len(exemplaires) < 2:
+        return
+    taille = [sum(len(par_page[p]) for p in ex) for ex in exemplaires]
+    garde = max(range(len(exemplaires)), key=lambda i: (taille[i], i))
+    retenu = exemplaires[garde]
+    ecartes = [p for i, ex in enumerate(exemplaires) if i != garde for p in ex]
+    nature = "relevé bancaire" if r.cote == "banque" else "extrait comptable"
+    differents = sorted({taille[i] for i in range(len(exemplaires))})
+    note = (f"{len(exemplaires)} exemplaires du même {nature} dans le fichier : p.{', p.'.join(map(str, retenu))} "
+            f"retenue(s) ({taille[garde]} lignes), p.{', p.'.join(map(str, ecartes))} écartée(s)"
+            + (" — les exemplaires diffèrent : vérifiez que la version retenue est la bonne"
+               if len(differents) > 1 else " (copies identiques)"))
+    notes.append(note)
+    if len(differents) > 1:
+        r.alertes.append(note)
+    JOURNAL.warning("%s : %s", nom, note)
+    prefixe = "B" if r.cote == "banque" else "C"
+    r.lignes = [ligne for p in retenu for ligne in par_page[p]]
+    for i, ligne in enumerate(r.lignes, start=1):
+        ligne.id = f"{prefixe}{i}"
+    r.pages = list(retenu)
+    # Soldes et totaux : ceux de l'exemplaire retenu.
+    infos = [infos_pages.get((id(r), p), {}) for p in retenu]
+    r.solde_ouverture = next((i["ouverture"] for i in infos if "ouverture" in i), r.solde_ouverture)
+    r.solde_cloture = next((i["cloture"] for i in reversed(infos) if "cloture" in i), None)
+    r.total_debit_annonce = r.total_credit_annonce = None
+    for i in infos:
+        for tot in i.get("totaux", []):
+            r.total_debit_annonce = tot.get("debit", r.total_debit_annonce)
+            r.total_credit_annonce = tot.get("credit", r.total_credit_annonce)
+
+
 def lire_pdf(chemin: str, indice: Cote | None = None, ocr: bool = True,
              progression: Callable[[int, int], None] | None = None) -> list[Releve]:
     """Un PDF peut contenir plusieurs documents (ex. relevé + grand livre) : on regroupe les pages par nature."""
@@ -283,6 +344,7 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
     memo: dict = {}
     notes: list[str] = []
     rotations: dict[str, int] = {}
+    infos_pages: dict[tuple[int, int], dict] = {}
     debut_doc = time.perf_counter()
     for num, page in enumerate(doc, start=1):
         if progression:
@@ -340,6 +402,7 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
                 courant.intitule = f"Banque n° {meta['compte_bancaire']}"
         prefixe = "B" if cote == "banque" else "C"
         lignes, info = extraire_lignes(rangs, entete, cote, num, prefixe, depart=len(courant.lignes))
+        infos_pages[(id(courant), num)] = info
         for ligne in lignes:
             ligne.source = chemin
         courant.lignes.extend(lignes)
@@ -369,6 +432,8 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
                                                                   for t in info["totaux"]) if J.detaille() else ""))
                      if info.get("totaux") else "")
     out = [r for r in releves if r.lignes]
+    for r in out:
+        un_seul_exemplaire(r, infos_pages, notes, nom)
     for r in out:
         r.notes, r.rotations = list(notes), dict(rotations)
     JOURNAL.info("%s : %d page(s) lue(s) en %.1f s — %s", nom, len(doc), time.perf_counter() - debut_doc,

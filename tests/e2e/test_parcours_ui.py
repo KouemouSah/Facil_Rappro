@@ -69,6 +69,10 @@ def test_parcours_utilisateur(page, url):
     assert "Équilibré" in page.inner_text(".kpi-val + .badge, .badge.ok")
 
     page.click("[data-onglet=ecarts]")
+    page.wait_for_selector("text=D'où vient l'écart ?")
+    page.click("[data-fe='cote:compta']")
+    assert page.locator("tr", has_text="ORDRE INCONNU").count() == 0  # opération bancaire filtrée
+    page.click("[data-fe='cote:tout']")
     ligne = page.locator("tr", has_text="ORDRE INCONNU")
     ligne.locator("[data-champ=compte]").fill("4111")
     ligne.locator("[data-champ=compte]").dispatch_event("change")
@@ -77,6 +81,9 @@ def test_parcours_utilisateur(page, url):
     page.click("[data-onglet=ecritures]")
     page.wait_for_selector("td:has-text('6318')")
     page.click("[data-onglet=pointage]")
+    page.click("[data-vue-pt=ensembles]")
+    page.wait_for_selector("#listes td b:has-text('AA')")
+    page.click("[data-vue-pt=listes]")
     # Recherche par code de lettrage : l'ensemble AA, des deux côtés.
     page.fill("#recherche", "AA")
     page.wait_for_selector("#nb-trouves:has-text('trouvée')")

@@ -408,57 +408,160 @@ function lignesNonPointees() {
   return [...s.banque.lignes, ...s.compta.lignes].filter((l) => !pointes.has(l.id));
 }
 
+/* Écarts à traiter : d'abord d'où vient l'écart (décomposition exacte calculée par le moteur), puis les points à
+   vérifier, puis les opérations non rapprochées, regroupées par ce qu'il faut en faire. */
+const GROUPES_ECART = [
+  { cle: "a_comptabiliser", cote: "banque", titre: "Opérations bancaires à enregistrer en comptabilité",
+    aide: "La banque les a passées, votre comptabilité pas encore (frais, agios, virements reçus…). Easy Rappro propose le compte ; elles deviennent les « Écritures à passer »." },
+  { cle: "suspens_compta", cote: "compta", titre: "Écritures comptables pas encore passées à la banque",
+    aide: "Chèques émis non encaissés, virements en cours… C'est normal en fin de période : elles sont reportées sur le rapprochement suivant." },
+  { cle: "autres_banque", cote: "banque", titre: "Opérations bancaires mises en attente ou ignorées",
+    aide: "Vous avez choisi de les reporter ou de les ignorer." },
+];
+function groupeDe(l, s) {
+  const a = (s.classements[l.id] || {}).action;
+  if (l.cote === "compta") return "suspens_compta";
+  return a === "a_comptabiliser" ? "a_comptabiliser" : "autres_banque";
+}
+
+function carteAnalyseEcart() {
+  const v = S.vue, a = v.analyse_ecart, dev = devise();
+  if (!a) return "";
+  const equilibre = a.statut !== "ecart";
+  const parts = a.parts.map((x) => `<div class="ecart-part">
+      <div class="ecart-part-montant num ${x.montant < 0 ? "neg" : ""}">${x.montant === null ? "?" : fmt(x.montant, 2)}</div>
+      <div><b>${esc(x.titre)}</b><div class="muet petit">${esc(x.explication)}</div>
+        ${(x.indices || []).map((i) => `<div class="petit">→ ${esc(i)}</div>`).join("")}
+        ${x.codes ? `<div class="petit">Ensembles : ${x.codes.map((c) => `<button class="badge info" data-aller-code="${esc(c)}" type="button" style="border:0;cursor:pointer">${esc(c)}</button>`).join(" ")}</div>` : ""}</div>
+      <button class="btn btn-petit" data-aller="${x.onglet}" type="button">Voir</button></div>`).join("");
+  const verifs = a.verifications.map((x, i) => `<div class="ecart-part">
+      <div class="ecart-part-montant">⚑</div>
+      <div><b>${esc(x.titre)}</b><div class="muet petit">${esc(x.explication)}</div></div>
+      <div class="ligne" style="gap:6px;justify-content:flex-end">${x.type === "quasi" && S.vue.session.statut !== "valide"
+        ? `<button class="btn btn-petit ${x.frais ? "btn-principal" : ""}" data-verif="${i}" type="button">${x.frais ? "Pointer avec frais" : "Pointer"}</button>` : ""}
+        <button class="btn btn-petit" data-voir-lignes="${i}" type="button">Voir les lignes</button></div></div>`).join("");
+  return `<div class="carte" style="margin-bottom:14px">
+    <div class="ligne espace"><h2 style="margin:0">D'où vient l'écart ?</h2>
+      <span class="badge ${equilibre ? "ok" : "alerte"}" style="font-size:14px">Écart final ${fmt(a.ecart, 2)} ${esc(dev)} · ${a.statut === "equilibre" ? "équilibré" : a.statut === "arrondi" ? "arrondi" : "à justifier"}</span></div>
+    <p class="muet petit">Pointer deux lignes ne change pas l'écart : les opérations non rapprochées ci-dessous y sont déjà comptées, de part et d'autre. L'écart restant se décompose exactement ainsi :</p>
+    ${parts || `<div class="ecart-part"><div class="ecart-part-montant">0</div><div><b>Rien d'inexpliqué</b><div class="muet petit">Les deux documents se tiennent et chaque différence est une opération listée ci-dessous.</div></div><span></span></div>`}
+    ${verifs ? `<h3 class="mt" style="margin-bottom:4px">Points à vérifier avant de valider</h3><p class="muet petit" style="margin-top:0">Ils ne changent pas l'écart, mais fausseraient les écritures proposées.</p>${verifs}` : ""}
+  </div>`;
+}
+
 function ongletEcarts() {
   const s = S.vue.session;
-  const lignes = lignesNonPointees();
   const valide = s.statut === "valide";
-  if (!lignes.length) {
-    $("#onglet").innerHTML = `<div class="vide carte"><div class="gros">✓</div>Toutes les opérations sont rapprochées.</div>`;
-    return;
-  }
+  const toutes = lignesNonPointees();
+  S.filtreEcarts = S.filtreEcarts || { cote: "tout", groupe: "tout", q: "" };
+  const F = S.filtreEcarts;
   const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
-  $("#onglet").innerHTML = `
-    <p class="muet">Chaque opération non rapprochée reçoit une proposition de traitement. Modifiez la catégorie, le compte ou l'action si nécessaire : tout est enregistré immédiatement.</p>
-    ${valide ? "" : `<div class="ligne carte" style="padding:10px 14px;margin-bottom:12px">
-      <b id="nb-sel">0 sélectionnée(s)</b>
-      <input id="m-cat" type="text" list="dl-categories" placeholder="Catégorie" style="max-width:240px">
-      <input id="m-cpt" type="text" list="dl-comptes" placeholder="Compte" style="max-width:120px">
-      <select id="m-act" style="max-width:190px"><option value="">Action…</option>${opt("a_comptabiliser", "À comptabiliser")}${opt("suspens", "Suspens (reporter)")}${opt("ignorer", "Ignorer")}</select>
-      <label class="petit"><input id="m-mem" type="checkbox"> Mémoriser comme règle</label>
-      <button class="btn btn-principal btn-petit" id="m-app" type="button">Appliquer à la sélection</button></div>`}
-    <div class="tableau-cadre"><table><thead><tr>${valide ? "" : `<th><input type="checkbox" id="tout" aria-label="Tout sélectionner"></th>`}<th>Côté</th><th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
-    ${lignes.map((l) => {
-      const c = s.classements[l.id] || {};
-      return `<tr data-id="${l.id}" class="${l.alertes.length ? "alerte-ligne" : ""}">
-        ${valide ? "" : `<td><input type="checkbox" data-sel="${l.id}" ${S.selEcarts.has(l.id) ? "checked" : ""} aria-label="Sélectionner"></td>`}
-        <td><span class="badge ${l.cote === "banque" ? "info" : ""}">${l.cote === "banque" ? "Banque" : "Compta"}</span></td>
-        <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)}${c.ancien ? ` <span class="badge alerte">ancien</span>` : ""}</td>
-        <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
-        <td><input type="text" list="dl-categories" data-champ="categorie" value="${esc(c.categorie)}" ${valide ? "disabled" : ""}></td>
-        <td style="width:110px"><input type="text" list="dl-comptes" data-champ="compte" value="${esc(c.compte)}" ${valide ? "disabled" : ""}></td>
-        <td style="width:180px"><select data-champ="action" ${valide ? "disabled" : ""}>${opt("a_comptabiliser", "À comptabiliser", c.action)}${opt("suspens", "Suspens (reporter)", c.action)}${opt("ignorer", "Ignorer", c.action)}</select></td></tr>`;
-    }).join("")}</tbody></table></div>`;
-  if (valide) return;
-  const majNb = () => { $("#nb-sel").textContent = `${S.selEcarts.size} sélectionnée(s)`; };
-  $$("[data-sel]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? S.selEcarts.add(cb.dataset.sel) : S.selEcarts.delete(cb.dataset.sel); majNb(); }));
-  $("#tout").addEventListener("change", (ev) => { $$("[data-sel]").forEach((cb) => { cb.checked = ev.target.checked; cb.dispatchEvent(new Event("change")); }); });
-  majNb();
-  $$("[data-champ]").forEach((inp) => inp.addEventListener("change", () => {
-    const id = inp.closest("tr").dataset.id;
-    const corps = { ligne: id, [inp.dataset.champ]: inp.value };
-    if (inp.dataset.champ === "compte") {
-      const cat = S.sugg?.comptes.find((x) => x.compte === inp.value);
-      const champCat = inp.closest("tr").querySelector("[data-champ=categorie]");
-      if (cat && cat.libelle && !champCat.value) corps.categorie = cat.libelle;
-    }
-    majVue(api("POST", `/api/sessions/${S.sid}/classer`, corps), "Enregistré");
+  const puces = (nom, choix) => choix.map(([k, l]) => `<button class="puce ${F[nom] === k ? "actif" : ""}" data-fe="${nom}:${k}" type="button">${l}</button>`).join("");
+  $("#onglet").innerHTML = carteAnalyseEcart() + (toutes.length ? `
+    <div class="carte" style="padding:12px 14px">
+      <div class="ligne espace"><h2 style="margin:0">Opérations non rapprochées <span class="badge">${toutes.length}</span></h2>
+        <input id="fe-q" type="search" placeholder="Filtrer : libellé, montant, date…" value="${esc(F.q)}" style="max-width:300px" aria-label="Filtrer les opérations"></div>
+      <div class="ligne mt" style="gap:14px"><span class="filtres">${puces("cote", [["tout", "Tout"], ["banque", "Banque"], ["compta", "Comptabilité"]])}</span>
+        <span class="filtres">${puces("groupe", [["tout", "Tous traitements"], ["a_comptabiliser", "À enregistrer"], ["suspens_compta", "Suspens comptables"], ["autres_banque", "En attente / ignorées"]])}</span></div>
+      ${valide ? "" : `<div class="barre-lot mt" id="barre-lot" hidden>
+        <b id="nb-sel"></b><span class="muet petit">Appliquer aux lignes cochées :</span>
+        <input id="m-cat" type="text" list="dl-categories" placeholder="Catégorie" style="max-width:220px">
+        <input id="m-cpt" type="text" list="dl-comptes" placeholder="Compte" style="max-width:110px">
+        <select id="m-act" style="max-width:190px"><option value="">Traitement…</option>${opt("a_comptabiliser", "À comptabiliser")}${opt("suspens", "Suspens (reporter)")}${opt("ignorer", "Ignorer")}</select>
+        <label class="petit"><input id="m-mem" type="checkbox"> Mémoriser comme règle</label>
+        <button class="btn btn-principal btn-petit" id="m-app" type="button">Appliquer</button>
+        <button class="btn btn-petit" id="m-vider" type="button">Décocher</button></div>`}
+      <div id="groupes-ecarts"></div></div>`
+    : `<div class="vide carte"><div class="gros">✓</div>Toutes les opérations sont rapprochées.</div>`);
+
+  const rendreGroupes = () => {
+    const saisie = (F.q || "").trim().replace(/(\d)[\s  '](?=\d{3}(?!\d))/g, "$1");
+    const termes = saisie.split(/\s+/).filter(Boolean).map((q) => critere(q, new Set()));
+    const visibles = toutes.filter((l) => (F.cote === "tout" || l.cote === F.cote) && (F.groupe === "tout" || groupeDe(l, s) === F.groupe)
+      && termes.every((f) => f(l)));
+    const html = GROUPES_ECART.map((g) => {
+      const ls = visibles.filter((l) => groupeDe(l, s) === g.cle);
+      if (!ls.length) return "";
+      // Sous-groupes par catégorie (banque à enregistrer) pour lire d'un coup d'œil : frais, agios, à identifier…
+      const parCat = {};
+      ls.forEach((l) => { const c = (s.classements[l.id] || {}).categorie || "Sans catégorie"; (parCat[c] = parCat[c] || []).push(l); });
+      const cats = g.cle === "a_comptabiliser" ? Object.entries(parCat) : [["", ls]];
+      const total = ls.reduce((a, l) => a + l.flux, 0);
+      return `<div class="groupe-ecart mt"><div class="groupe-tete">
+          ${valide ? "" : `<input type="checkbox" data-sel-groupe="${g.cle}" aria-label="Cocher tout le groupe">`}
+          <div style="flex:1"><b>${g.titre}</b> <span class="badge">${ls.length}</span><div class="muet petit">${g.aide}</div></div>
+          <div class="num ${total < 0 ? "neg" : ""}"><b>${fmt(total)}</b></div></div>
+        <div class="tableau-cadre"><table><thead><tr>${valide ? "" : "<th></th>"}<th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
+        ${cats.map(([cat, lc]) => `${cat ? `<tr class="sous-total"><td colspan="${valide ? 2 : 3}">${esc(cat)} · ${lc.length} ligne(s)</td><td class="num">${fmt(lc.reduce((a, l) => a + l.flux, 0))}</td><td colspan="3"></td></tr>` : ""}
+          ${lc.map((l) => { const c = s.classements[l.id] || {};
+            return `<tr data-id="${l.id}" data-groupe="${g.cle}" class="${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}">
+            ${valide ? "" : `<td><input type="checkbox" data-sel="${l.id}" ${S.selEcarts.has(l.id) ? "checked" : ""} aria-label="Cocher"></td>`}
+            <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)} <span class="muet petit">${l.id}</span></td>
+            <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
+            <td><input type="text" list="dl-categories" data-champ="categorie" value="${esc(c.categorie)}" ${valide ? "disabled" : ""}></td>
+            <td style="width:110px"><input type="text" list="dl-comptes" data-champ="compte" value="${esc(c.compte)}" ${valide ? "disabled" : ""}></td>
+            <td style="width:180px"><select data-champ="action" ${valide ? "disabled" : ""}>${opt("a_comptabiliser", "À comptabiliser", c.action)}${opt("suspens", "Suspens (reporter)", c.action)}${opt("ignorer", "Ignorer", c.action)}</select></td></tr>`; }).join("")}`).join("")}
+        </tbody></table></div></div>`;
+    }).join("");
+    $("#groupes-ecarts").innerHTML = html || `<p class="muet mt">Aucune opération ne correspond aux filtres.</p>`;
+    brancherLignes();
+  };
+
+  const majBarre = () => {
+    const b = $("#barre-lot");
+    if (!b) return;
+    b.hidden = !S.selEcarts.size;
+    $("#nb-sel").textContent = `${S.selEcarts.size} ligne(s) cochée(s)`;
+  };
+  const brancherLignes = () => {
+    if (valide) return;
+    $$("[data-sel]").forEach((cb) => cb.addEventListener("change", () => { cb.checked ? S.selEcarts.add(cb.dataset.sel) : S.selEcarts.delete(cb.dataset.sel); majBarre(); }));
+    $$("[data-sel-groupe]").forEach((cb) => cb.addEventListener("change", () => {
+      $$(`tr[data-groupe="${cb.dataset.selGroupe}"] [data-sel]`).forEach((x) => { x.checked = cb.checked; cb.checked ? S.selEcarts.add(x.dataset.sel) : S.selEcarts.delete(x.dataset.sel); });
+      majBarre();
+    }));
+    $$("#groupes-ecarts [data-champ]").forEach((inp) => inp.addEventListener("change", () => {
+      const id = inp.closest("tr").dataset.id;
+      const corps = { ligne: id, [inp.dataset.champ]: inp.value };
+      if (inp.dataset.champ === "compte") {
+        const cat = S.sugg?.comptes.find((x) => x.compte === inp.value);
+        const champCat = inp.closest("tr").querySelector("[data-champ=categorie]");
+        if (cat && cat.libelle && !champCat.value) corps.categorie = cat.libelle;
+      }
+      majVue(api("POST", `/api/sessions/${S.sid}/classer`, corps), "Enregistré");
+    }));
+    majBarre();
+  };
+
+  rendreGroupes();
+  $$("[data-fe]").forEach((b) => b.addEventListener("click", () => { const [k, v] = b.dataset.fe.split(":"); F[k] = v; ongletEcarts(); }));
+  let minuterie;
+  const q = $("#fe-q");
+  if (q) q.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(() => { F.q = q.value; rendreGroupes(); }, 150); });
+  $$("[data-aller]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.aller; rendreSession(); }));
+  $$("[data-aller-code]").forEach((b) => b.addEventListener("click", () => { S.recherche = b.dataset.allerCode; S.onglet = "pointage"; rendreSession(); }));
+  const verifs = S.vue.analyse_ecart ? S.vue.analyse_ecart.verifications : [];
+  $$("[data-voir-lignes]").forEach((b) => b.addEventListener("click", () => {
+    const x = verifs[+b.dataset.voirLignes];
+    S.recherche = ""; S.selB = new Set(x.banque); S.selC = new Set(x.compta); S.filtre = { banque: "toutes", compta: "toutes" };
+    S.onglet = "pointage"; rendreSession();
+    toast("Lignes concernées sélectionnées dans le pointage.");
   }));
+  $$("[data-verif]").forEach((b) => b.addEventListener("click", () => {
+    const x = verifs[+b.dataset.verif];
+    majVue(api("POST", `/api/sessions/${S.sid}/pointer`, { banque: x.banque, compta: x.compta, frais: !!x.frais }),
+      x.frais ? "Pointé : la différence est proposée en frais bancaires" : "Pointé");
+  }));
+  if (valide || !toutes.length) return;
   $("#m-app").addEventListener("click", () => {
-    if (!S.selEcarts.size) return toast("Sélectionnez au moins une ligne.");
-    majVue(api("POST", `/api/sessions/${S.sid}/classer`, { lignes: [...S.selEcarts], categorie: $("#m-cat").value || null,
-      compte: $("#m-cpt").value || null, action: $("#m-act").value || null, memoriser: $("#m-mem").checked }), "Traitement appliqué");
+    if (!S.selEcarts.size) return;
+    const corps = { lignes: [...S.selEcarts], categorie: $("#m-cat").value || null, compte: $("#m-cpt").value || null,
+      action: $("#m-act").value || null, memoriser: $("#m-mem").checked };
+    if (!corps.categorie && !corps.compte && !corps.action) return toast("Choisissez une catégorie, un compte ou un traitement à appliquer.");
+    majVue(api("POST", `/api/sessions/${S.sid}/classer`, corps), `Appliqué à ${S.selEcarts.size} ligne(s)`);
     S.selEcarts.clear();
   });
+  $("#m-vider").addEventListener("click", () => { S.selEcarts.clear(); rendreGroupes(); });
 }
 
 /* Recherche : texte (libellé, pièce, référence), montant (« 1 250 000 », « 12,50 »), date (« 15/10 », « 15/10/2026 »,
@@ -499,6 +602,11 @@ function ongletPointage() {
     <p class="muet">Sélectionnez une ou plusieurs lignes de chaque côté puis « Pointer ». Chaque ensemble rapproché porte un code de lettrage (AA, AB…) : cliquez-le pour voir ses lignes. <button class="btn btn-petit" id="relancer" type="button" ${valide ? "disabled" : ""}>↻ Relancer le pointage automatique</button></p>
     <div class="recherche ligne"><input id="recherche" type="search" placeholder="Rechercher : libellé, montant (1 250 000), date (15/10), lettrage (AB)…" value="${esc(S.recherche || "")}" aria-label="Rechercher des écritures" style="flex:1;min-width:240px">
       <span class="muet petit" id="nb-trouves"></span></div>
+    <div class="ligne mt" style="gap:14px">
+      <span class="filtres">${[["listes", "Deux colonnes"], ["ensembles", "Par ensemble lettré"]].map(([k, l]) => `<button class="puce ${(S.vuePointage || "listes") === k ? "actif" : ""}" data-vue-pt="${k}" type="button">${l}</button>`).join("")}</span>
+      <span class="filtres">${[["tout", "Entrées et sorties"], ["entrees", "Entrées"], ["sorties", "Sorties"]].map(([k, l]) => `<button class="puce ${(S.sens || "tout") === k ? "actif" : ""}" data-sens="${k}" type="button">${l}</button>`).join("")}</span>
+      ${(S.vuePointage || "listes") === "ensembles" ? `<span class="filtres">${[["tout", "Tous"], ["auto", "Automatiques"], ["manuel", "Manuels"], ["ecart", "Avec différence"]].map(([k, l]) => `<button class="puce ${(S.modePt || "tout") === k ? "actif" : ""}" data-mode-pt="${k}" type="button">${l}</button>`).join("")}</span>` : ""}
+    </div>
     <div class="pointage mt" id="listes"></div>
     ${valide ? "" : `<div class="barre-pointage" id="barre"></div>`}`;
 
@@ -506,7 +614,9 @@ function ongletPointage() {
     // « 1 250 000 » est un seul montant : on recolle les groupes de trois chiffres avant de découper.
     const saisie = (S.recherche || "").trim().replace(/(\d)[\s\u00a0\u202f'](?=\d{3}(?!\d))/g, "$1");
     const termes = saisie.split(/\s+/).filter(Boolean).map((q) => critere(q, codes));
-    const garde = (l) => termes.every((f) => f(l, groupe[l.id]));
+    const sensOk = (l) => (S.sens || "tout") === "tout" || ((S.sens === "entrees") === (l.flux > 0));
+    const garde = (l) => sensOk(l) && termes.every((f) => f(l, groupe[l.id]));
+    if ((S.vuePointage || "listes") === "ensembles") return rendreEnsembles(garde);
     const ref = [...S.selB].map((id) => s.banque.lignes.find((l) => l.id === id)).filter(Boolean);
     const montantsRef = new Set(ref.map((l) => l.flux));
     let trouves = 0;
@@ -534,6 +644,7 @@ function ongletPointage() {
         <span>Compta : <b>${S.selC.size}</b> ligne(s) · <b class="num">${fmt(tc)}</b></span>
         <span>Différence : <b class="num ${Math.abs(tb - tc) > 0.001 ? "neg" : ""}">${fmt(tb - tc, 2)}</b></span></div>
         <div class="ligne"><button class="btn" id="vider" type="button">Effacer la sélection</button>
+        ${S.selB.size && S.selC.size && tb < tc - 0.001 ? `<button class="btn" id="pointer-frais" type="button" title="La banque a débité plus que la comptabilité : la différence est proposée en frais bancaires">⇄ Pointer avec frais</button>` : ""}
         <button class="btn btn-principal" id="pointer" type="button" ${S.selB.size && S.selC.size ? "" : "disabled"}>⇄ Pointer</button></div>`;
     $$("[data-filtre]").forEach((b) => b.addEventListener("click", () => { const [c, k] = b.dataset.filtre.split(":"); S.filtre[c] = k; rendreListes(); }));
     $$("[data-code]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); S.recherche = b.dataset.code; $("#recherche").value = S.recherche; rendreListes(); }));
@@ -550,13 +661,46 @@ function ongletPointage() {
         rendreListes();
       }));
       $("#vider").addEventListener("click", () => { S.selB.clear(); S.selC.clear(); rendreListes(); });
-      $("#pointer").addEventListener("click", async () => {
-        await majVue(api("POST", `/api/sessions/${S.sid}/pointer`, { banque: [...S.selB], compta: [...S.selC] }), "Pointage enregistré");
+      const pointer = async (frais) => {
+        await majVue(api("POST", `/api/sessions/${S.sid}/pointer`, { banque: [...S.selB], compta: [...S.selC], frais }),
+          frais ? "Pointé : la différence est proposée en frais bancaires" : "Pointage enregistré");
         S.selB.clear(); S.selC.clear(); if (S.onglet === "pointage") ongletPointage();
-      });
+      };
+      $("#pointer").addEventListener("click", () => pointer(false));
+      if ($("#pointer-frais")) $("#pointer-frais").addEventListener("click", () => pointer(true));
     }
   };
+  /* Vue « par ensemble lettré » : une ligne par ensemble, ses lignes banque en face de ses lignes compta. */
+  const rendreEnsembles = (garde) => {
+    const idx = Object.fromEntries([...s.banque.lignes, ...s.compta.lignes].map((l) => [l.id, l]));
+    const manuel = (p) => p.mode === "manuel" || (p.motif || "").startsWith("Pointage manuel");
+    const ens = s.pointages.filter((p) => {
+      const m = S.modePt || "tout";
+      if (m === "auto" && manuel(p)) return false;
+      if (m === "manuel" && !manuel(p)) return false;
+      if (m === "ecart" && !Number(p.ecart)) return false;
+      return [...p.banque, ...p.compta].some((id) => idx[id] && garde(idx[id]));
+    });
+    const cel = (ids) => ids.map((id) => idx[id]).filter(Boolean).map((l) => `<div class="ligne espace" style="gap:8px"><span class="petit">${fdate(l.date)} · ${esc(l.libelle)}</span><span class="num ${l.flux < 0 ? "neg" : ""}" style="white-space:nowrap">${fmt(l.flux)}</span></div>`).join("");
+    $("#listes").innerHTML = `<div class="carte" style="padding:12px;grid-column:1/-1"><div class="tableau-cadre" style="max-height:62vh"><table>
+      <thead><tr><th>Lettrage</th><th>Banque</th><th>Comptabilité</th><th class="num">Différence</th><th>Type</th><th></th></tr></thead><tbody>
+      ${ens.map((p) => `<tr><td><b>${esc(p.code)}</b></td><td>${cel(p.banque)}</td><td>${cel(p.compta)}</td>
+        <td class="num ${Number(p.ecart) ? "neg" : "muet"}">${Number(p.ecart) ? fmt(p.ecart, 2) : "—"}</td>
+        <td class="petit" title="${esc(p.motif)}">${p.mode === "frais" ? "avec frais" : manuel(p) ? "manuel" : "automatique"}</td>
+        <td>${valide ? "" : `<button class="btn btn-petit" data-depointer="${esc(p.code)}" type="button" title="Dépointer l'ensemble ${esc(p.code)}">✕</button>`}</td></tr>`).join("")
+        || `<tr><td colspan="6" class="muet">Aucun ensemble</td></tr>`}</tbody></table></div></div>`;
+    $("#nb-trouves").textContent = `${ens.length} ensemble(s)`;
+    if (!valide) $("#barre").innerHTML = `<span class="muet petit">Pour pointer, revenez à la vue « Deux colonnes ».</span>`;
+    $$("[data-depointer]").forEach((b) => b.addEventListener("click", () => {
+      if (!confirm(`Dépointer l'ensemble ${b.dataset.depointer} (toutes ses lignes, des deux côtés) ?`)) return;
+      majVue(api("DELETE", `/api/sessions/${S.sid}/pointages/${encodeURIComponent(b.dataset.depointer)}`), `Ensemble ${b.dataset.depointer} dépointé`);
+    }));
+  };
+
   rendreListes();
+  $$("[data-vue-pt]").forEach((b) => b.addEventListener("click", () => { S.vuePointage = b.dataset.vuePt; ongletPointage(); }));
+  $$("[data-sens]").forEach((b) => b.addEventListener("click", () => { S.sens = b.dataset.sens; ongletPointage(); }));
+  $$("[data-mode-pt]").forEach((b) => b.addEventListener("click", () => { S.modePt = b.dataset.modePt; ongletPointage(); }));
   let minuterie;
   $("#recherche").addEventListener("input", (e) => { clearTimeout(minuterie); minuterie = setTimeout(() => { S.recherche = e.target.value; rendreListes(); }, 150); });
   $("#relancer").addEventListener("click", () => majVue(api("POST", `/api/sessions/${S.sid}/relancer`), "Pointage automatique relancé"));
