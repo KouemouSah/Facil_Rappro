@@ -73,6 +73,9 @@ def test_parcours_utilisateur(page, url):
     page.click("[data-fe='cote:compta']")
     assert page.locator("tr", has_text="ORDRE INCONNU").count() == 0  # opération bancaire filtrée
     page.click("[data-fe='cote:tout']")
+    page.click("[data-fe='affichage:liste']")
+    page.wait_for_selector("text=Toutes les opérations non rapprochées")
+    page.click("[data-fe='affichage:groupes']")
     ligne = page.locator("tr", has_text="ORDRE INCONNU")
     ligne.locator("[data-champ=compte]").fill("4111")
     ligne.locator("[data-champ=compte]").dispatch_event("change")

@@ -261,6 +261,13 @@ L'idée est d'utiliser **la redondance du relevé** : chaque solde courant est u
 
 où `incohérence(doc) = clôture lue − (ouverture lue + Σ flux des lignes propres)`. Chaque terme non nul devient une part, avec explication, onglet cible et, pour les incohérences, des indices (`_indices_lecture` : ligne de même montant, du double, écart divisible par 9). Un reste non nul, qui ne devrait pas exister, est affiché « Part non expliquée ». Vérifié sur un dossier réel (hors dépôt) : la somme des parts redonne l'écart affiché par la 1.2.3, et la part de lecture correspond exactement aux lignes non lues.
 
+**Écriture globale de frais (`regrouper_frais`).** Elle s'exécute après le pointage automatique, à la création et à chaque relance. Elle cherche une écriture comptable non pointée de frais ou d'agios dont le montant est **exactement** égal à :
+- Σ des lignes de frais et d'agios à comptabiliser (toutes, ou une seule nature) ;
+- \+ Σ des frais retenus dans des virements (pointages `frais`) ;
+- \+ éventuellement une combinaison des quasi-correspondances (4 au plus, testées exhaustivement).
+
+Si elle la trouve, elle crée les pointages `frais` des quasi-correspondances retenues, puis un pointage `frais_global` (`couvre` = ces pointages `frais`) : `ecarts_frais` ignore les frais couverts, les lignes de frais ne sont plus proposées en écritures, et `analyse_ecart` compense l'écart du `frais_global` par celui des frais couverts. Une égalité au centime est une preuve aussi forte qu'un pointage au montant exact ; sinon, rien n'est automatique. Sur un dossier réel (hors dépôt), l'écriture « agios + frais » du comptable valait exactement 14 lignes de frais plus 4 frais retenus dans des virements : le rapprochement est complet, sans écriture proposée en double.
+
 `verifications()` liste ce qui ne change pas l'écart mais fausserait les écritures :
 - quasi-correspondances (même sens, ≤ 3 %, ≤ 7 jours), avec proposition « Pointer avec frais » si la banque a débité plus ;
 - écriture comptable globale de frais (agios, frais, commissions) dont le montant est entre la moitié et le double des frais bancaires proposés ;

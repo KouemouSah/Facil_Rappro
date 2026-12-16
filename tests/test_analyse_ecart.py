@@ -154,3 +154,32 @@ def test_relecture_haute_resolution_ramenee_a_l_echelle(monkeypatch):
     monkeypatch.setattr(P, "_redresse", lambda mots: mots)
     (m,) = P._ocr(object(), 0, {}, P.DPI_RELECTURE)
     assert (m.x0, m.y0, m.x1, m.y1) == (100, 200, 200, 220)
+
+
+# ── Écriture globale de frais (pas de double comptabilisation) ─────────────────────────────────────────────────
+def _avec_globale(montant_global):
+    b = _doc("banque", 0, [B("B1", 30, "AGIOS SEPTEMBRE", deb=120), B("B2", 15, "FRAIS/COMM", deb=80),
+                           B("B3", 10, "VIREMENT ALPHA", deb=2012500), B("B4", 30, "REMISE CLIENT", cre=5000)])
+    c = _doc("compta", 0, [C("C1", 11, "Appro caisse", cre=2000000), C("C2", 30, "AGIOS+FRAIS BANQUE", cre=montant_global),
+                           C("C3", 30, "Client beta", deb=5000)])
+    return _session(b, c)
+
+
+def test_ecriture_globale_exacte_reconnue_sans_double_comptabilisation():
+    p = Parametres()
+    s = _avec_globale(120 + 80 + 12500)  # agios + frais + frais retenus dans le virement : égalité exacte
+    glob = [pt for pt in s.pointages if pt.mode == "frais_global"]
+    assert len(glob) == 1 and glob[0].compta == ["C2"] and sorted(glob[0].banque) == ["B1", "B2"]
+    assert any(pt.mode == "frais" and pt.banque == ["B3"] and pt.compta == ["C1"] for pt in s.pointages)
+    assert not [x for x in ecritures(s, p) if {"6318", "6745"} & {m["compte"] for m in x["mouvements"]}]
+    a = analyse_ecart(s, p)
+    assert a["statut"] == "equilibre" and not a["parts"] and a["verifications"][0]["type"] == "info"
+    relancer(s, p)
+    assert len([pt for pt in s.pointages if pt.mode == "frais_global"]) == 1 and etat(s, p)["ecart"] == 0
+
+
+def test_ecriture_globale_approchee_seulement_signalee():
+    p = Parametres()
+    s = _avec_globale(999)  # sans commune mesure exacte : on ne décide pas à la place du comptable
+    assert not [pt for pt in s.pointages if pt.mode == "frais_global"]
+    assert {x["compte"] for e in ecritures(s, p) for x in e["mouvements"]} >= {"6318", "6745"}

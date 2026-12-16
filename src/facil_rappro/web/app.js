@@ -453,7 +453,7 @@ function ongletEcarts() {
   const s = S.vue.session;
   const valide = s.statut === "valide";
   const toutes = lignesNonPointees();
-  S.filtreEcarts = S.filtreEcarts || { cote: "tout", groupe: "tout", q: "" };
+  S.filtreEcarts = S.filtreEcarts || { cote: "tout", groupe: "tout", q: "", affichage: "groupes" };
   const F = S.filtreEcarts;
   const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? "selected" : ""}>${l}</option>`;
   const puces = (nom, choix) => choix.map(([k, l]) => `<button class="puce ${F[nom] === k ? "actif" : ""}" data-fe="${nom}:${k}" type="button">${l}</button>`).join("");
@@ -462,7 +462,8 @@ function ongletEcarts() {
       <div class="ligne espace"><h2 style="margin:0">Opérations non rapprochées <span class="badge">${toutes.length}</span></h2>
         <input id="fe-q" type="search" placeholder="Filtrer : libellé, montant, date…" value="${esc(F.q)}" style="max-width:300px" aria-label="Filtrer les opérations"></div>
       <div class="ligne mt" style="gap:14px"><span class="filtres">${puces("cote", [["tout", "Tout"], ["banque", "Banque"], ["compta", "Comptabilité"]])}</span>
-        <span class="filtres">${puces("groupe", [["tout", "Tous traitements"], ["a_comptabiliser", "À enregistrer"], ["suspens_compta", "Suspens comptables"], ["autres_banque", "En attente / ignorées"]])}</span></div>
+        <span class="filtres">${puces("groupe", [["tout", "Tous traitements"], ["a_comptabiliser", "À enregistrer"], ["suspens_compta", "Suspens comptables"], ["autres_banque", "En attente / ignorées"]])}</span>
+        <span class="filtres">${puces("affichage", [["groupes", "Grouper"], ["liste", "Liste simple"]])}</span></div>
       ${valide ? "" : `<div class="barre-lot mt" id="barre-lot" hidden>
         <b id="nb-sel"></b><span class="muet petit">Appliquer aux lignes cochées :</span>
         <input id="m-cat" type="text" list="dl-categories" placeholder="Catégorie" style="max-width:220px">
@@ -479,8 +480,12 @@ function ongletEcarts() {
     const termes = saisie.split(/\s+/).filter(Boolean).map((q) => critere(q, new Set()));
     const visibles = toutes.filter((l) => (F.cote === "tout" || l.cote === F.cote) && (F.groupe === "tout" || groupeDe(l, s) === F.groupe)
       && termes.every((f) => f(l)));
-    const html = GROUPES_ECART.map((g) => {
-      const ls = visibles.filter((l) => groupeDe(l, s) === g.cle);
+    // « Liste simple » : un seul tableau, trié par date, avec une colonne Côté ; « Grouper » : par traitement et catégorie.
+    const groupes = F.affichage === "liste"
+      ? [{ cle: "liste", titre: "Toutes les opérations non rapprochées", aide: "Triées par date. « Grouper » les range par ce qu'il faut en faire.", liste: true }]
+      : GROUPES_ECART;
+    const html = groupes.map((g) => {
+      const ls = g.liste ? [...visibles].sort((a, b) => (a.date || "").localeCompare(b.date || "")) : visibles.filter((l) => groupeDe(l, s) === g.cle);
       if (!ls.length) return "";
       // Sous-groupes par catégorie (banque à enregistrer) pour lire d'un coup d'œil : frais, agios, à identifier…
       const parCat = {};
@@ -491,11 +496,12 @@ function ongletEcarts() {
           ${valide ? "" : `<input type="checkbox" data-sel-groupe="${g.cle}" aria-label="Cocher tout le groupe">`}
           <div style="flex:1"><b>${g.titre}</b> <span class="badge">${ls.length}</span><div class="muet petit">${g.aide}</div></div>
           <div class="num ${total < 0 ? "neg" : ""}"><b>${fmt(total)}</b></div></div>
-        <div class="tableau-cadre"><table><thead><tr>${valide ? "" : "<th></th>"}<th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
-        ${cats.map(([cat, lc]) => `${cat ? `<tr class="sous-total"><td colspan="${valide ? 2 : 3}">${esc(cat)} · ${lc.length} ligne(s)</td><td class="num">${fmt(lc.reduce((a, l) => a + l.flux, 0))}</td><td colspan="3"></td></tr>` : ""}
+        <div class="tableau-cadre"><table><thead><tr>${valide ? "" : "<th></th>"}${g.liste ? "<th>Côté</th>" : ""}<th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
+        ${cats.map(([cat, lc]) => `${cat ? `<tr class="sous-total"><td colspan="${(valide ? 2 : 3) + (g.liste ? 1 : 0)}">${esc(cat)} · ${lc.length} ligne(s)</td><td class="num">${fmt(lc.reduce((a, l) => a + l.flux, 0))}</td><td colspan="3"></td></tr>` : ""}
           ${lc.map((l) => { const c = s.classements[l.id] || {};
             return `<tr data-id="${l.id}" data-groupe="${g.cle}" class="${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}">
             ${valide ? "" : `<td><input type="checkbox" data-sel="${l.id}" ${S.selEcarts.has(l.id) ? "checked" : ""} aria-label="Cocher"></td>`}
+            ${g.liste ? `<td><span class="badge ${l.cote === "banque" ? "info" : ""}">${l.cote === "banque" ? "Banque" : "Compta"}</span></td>` : ""}
             <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)} <span class="muet petit">${l.id}</span></td>
             <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
             <td><input type="text" list="dl-categories" data-champ="categorie" value="${esc(c.categorie)}" ${valide ? "disabled" : ""}></td>
@@ -686,7 +692,7 @@ function ongletPointage() {
       <thead><tr><th>Lettrage</th><th>Banque</th><th>Comptabilité</th><th class="num">Différence</th><th>Type</th><th></th></tr></thead><tbody>
       ${ens.map((p) => `<tr><td><b>${esc(p.code)}</b></td><td>${cel(p.banque)}</td><td>${cel(p.compta)}</td>
         <td class="num ${Number(p.ecart) ? "neg" : "muet"}">${Number(p.ecart) ? fmt(p.ecart, 2) : "—"}</td>
-        <td class="petit" title="${esc(p.motif)}">${p.mode === "frais" ? "avec frais" : manuel(p) ? "manuel" : "automatique"}</td>
+        <td class="petit" title="${esc(p.motif)}">${p.mode === "frais_global" ? "frais global" : p.mode === "frais" ? "avec frais" : manuel(p) ? "manuel" : "automatique"}</td>
         <td>${valide ? "" : `<button class="btn btn-petit" data-depointer="${esc(p.code)}" type="button" title="Dépointer l'ensemble ${esc(p.code)}">✕</button>`}</td></tr>`).join("")
         || `<tr><td colspan="6" class="muet">Aucun ensemble</td></tr>`}</tbody></table></div></div>`;
     $("#nb-trouves").textContent = `${ens.length} ensemble(s)`;
