@@ -113,10 +113,14 @@ def test_page_sans_entete_garde_sa_premiere_ligne(monkeypatch):
         + _rangee(650, "15/10/2026", "FRAIS/COMM", debit="250", solde="98.750") \
         + _rangee(680, "16/10/2026", "VIREMENT DEUX", credit="1.250", solde="100.000")
     pages = iter([(page1, "pdf-ocr"), (page2, "pdf-ocr")])
-    monkeypatch.setattr(P, "mots_page", lambda page, ocr: next(pages))
+    monkeypatch.setattr(P, "mots_page", lambda page, ocr, memo=None: next(pages))
 
     class FauxDoc(list):
-        pass
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
 
     import pymupdf
     monkeypatch.setattr(pymupdf, "open", lambda chemin: FauxDoc([object(), object()]))

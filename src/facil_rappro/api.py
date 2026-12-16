@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from dataclasses import asdict
 from datetime import datetime
@@ -20,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import EDITEUR, PRODUIT_COMPLET, __version__, mises_a_jour, rapports, systeme
-from .espace import Espace
+from .espace import AnalyseAnnulee, Espace
 from .modeles import en_json
 from .moteur import (
     REGLES_DEFAUT,
@@ -38,6 +40,8 @@ from .moteur import (
     vue_complete,
 )
 from .texte import compact
+
+JOURNAL = logging.getLogger("facil_rappro.analyse")
 
 WEB = Path(__file__).parent / "web"
 HOTES_AUTORISES = {"127.0.0.1", "localhost"}
@@ -61,6 +65,7 @@ class Tache:
         self.erreur = ""
         self.termine_le = ""
         self.resultat: dict = {}
+        self.annulee = False
 
 
 def creer_app(espace: Espace | None = None) -> FastAPI:
@@ -68,6 +73,7 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     app = FastAPI(title=PRODUIT_COMPLET, version=__version__, docs_url="/api/docs", redoc_url=None)
     tache = Tache()
     verrou = threading.Lock()
+    annulation = threading.Event()  # demandée par l'utilisateur, honorée entre deux pages
     app.state.espace = esp
 
     @app.middleware("http")
@@ -150,13 +156,20 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
 
     # ── Analyse automatique ──
     def analyser_fond():
+        t0 = time.perf_counter()
         try:
-            tache.erreur, tache.resultat = "", {}
+            tache.erreur, tache.resultat, tache.annulee = "", {}, False
 
             def prog(msg, i, n):
+                if annulation.is_set():
+                    raise AnalyseAnnulee
                 tache.message, tache.avance, tache.total = msg, i, n
 
+            JOURNAL.info("Analyse lancée")
             fichiers = esp.analyser(prog)
+            t1 = time.perf_counter()
+            if annulation.is_set():
+                raise AnalyseAnnulee
             tache.message = "Rapprochement…"
             paires = esp.apparier(fichiers)
             p = esp.stockage.parametres()
@@ -185,8 +198,14 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             erreurs = [{"fichier": f.nom, "erreur": f.erreur} for f in fichiers if f.erreur]
             tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs}
             tache.message = f"{len(crees)} rapprochement(s) prêt(s)"
+            JOURNAL.info("Analyse terminée en %.1f s : lecture %.1f s, rapprochement %.2f s, %d rapprochement(s)",
+                         time.perf_counter() - t0, t1 - t0, time.perf_counter() - t1, len(crees))
+        except AnalyseAnnulee:
+            tache.annulee, tache.message = True, "Analyse annulée"
+            JOURNAL.info("Analyse annulée par l'utilisateur après %.1f s", time.perf_counter() - t0)
         except Exception as e:  # pragma: no cover - remonté à l'interface
             tache.erreur = f"{e}"
+            JOURNAL.exception("Analyse en erreur")
             traceback.print_exc()
         finally:
             tache.en_cours = False
@@ -198,8 +217,29 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             if tache.en_cours:
                 return {"en_cours": True}
             tache.en_cours, tache.message, tache.avance, tache.total = True, "Démarrage…", 0, 0
+            annulation.clear()
         threading.Thread(target=analyser_fond, daemon=True).start()
         return {"en_cours": True}
+
+    @app.post("/api/analyser/annuler")
+    def annuler_analyse():
+        """Arrête l'analyse en cours à la fin de la page lue (l'OCR d'une page ne s'interrompt pas)."""
+        if not tache.en_cours:
+            return {"en_cours": False}
+        annulation.set()
+        tache.message = "Annulation… (fin de la page en cours)"
+        JOURNAL.info("Annulation demandée")
+        return {"en_cours": True, "annulation": True}
+
+    def arreter_analyse(delai: float = 90.0) -> bool:
+        """Annule l'analyse en cours et attend qu'elle s'arrête. Faux si elle tourne encore après le délai."""
+        if not tache.en_cours:
+            return True
+        annuler_analyse()
+        fin = time.monotonic() + delai
+        while tache.en_cours and time.monotonic() < fin:
+            time.sleep(0.2)
+        return not tache.en_cours
 
     @app.get("/api/tache")
     def etat_tache():
@@ -223,7 +263,14 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         if (esp.racine / "1_A_TRAITER").resolve() not in p.parents:
             raise HTTPException(403, "Seuls les fichiers à traiter peuvent être retirés.")
         if p.exists():
-            p.unlink()
+            # Un fichier en cours de lecture est ouvert par l'analyse : on l'arrête d'abord (« changer de fichier »).
+            if tache.en_cours and not arreter_analyse():
+                raise HTTPException(409, "L'analyse se termine sur la page en cours : réessayez dans quelques secondes.")
+            try:
+                p.unlink()
+            except PermissionError as e:  # Windows : fichier ouvert ailleurs (Excel, lecteur PDF, analyse en cours)
+                raise HTTPException(409, "Ce fichier est ouvert dans une autre application ou en cours de lecture : "
+                                         "fermez-le, ou attendez la fin de l'analyse, puis réessayez.") from e
         return {"ok": True}
 
     # ── Sessions ──
