@@ -115,3 +115,46 @@ def test_aucun_rapprochement_est_explique_sans_montant():
     assert "Aucun relevé bancaire" in msg and "extrait comptable (17 lignes)" in msg
     vide = NS(nom="scan.pdf", erreur=None, releves=[])
     assert "Aucun tableau" in bilan_sans_rapprochement([vide])
+
+
+# ── Durée de vie du programme (1.2.4) : plus de pages blanches après inactivité ──────────────────────────────
+def test_le_silence_d_une_fenetre_endormie_n_arrete_plus_le_programme():
+    from facil_rappro.launcher import FERMETURE_GRACE, INACTIVITE_MAX, doit_s_arreter
+
+    t0 = 1_000_000.0
+    etat = {"t": t0, "vu": True, "adieu": None}
+    assert not doit_s_arreter(etat, t0 + 3600)  # une heure en veille : le programme attend
+    assert doit_s_arreter(etat, t0 + INACTIVITE_MAX + 1)  # fenêtre disparue sans prévenir : arrêt au bout de 12 h
+    etat["adieu"] = t0
+    assert not doit_s_arreter(etat, t0 + FERMETURE_GRACE - 1)  # rechargement possible
+    assert doit_s_arreter(etat, t0 + FERMETURE_GRACE)  # fenêtre fermée : arrêt
+
+
+def test_au_revoir_et_apercu_sans_fichier_temporaire_residuel(tmp_path, monkeypatch):
+    import shutil as sh
+    import tempfile
+    import time as tm
+
+    from fastapi.testclient import TestClient
+
+    from facil_rappro.api import creer_app
+    from facil_rappro.espace import Espace
+
+    from .test_api import FIX
+
+    monkeypatch.setenv("FACIL_RAPPRO_SANS_MAJ", "1")
+    esp = Espace(tmp_path / "Facil_Rappro")
+    sh.copy(FIX / "demo_releve_banque.csv", esp.dossier_banque)
+    sh.copy(FIX / "demo_grand_livre.xlsx", esp.dossier_compta)
+    c = TestClient(creer_app(esp))
+    assert c.post("/api/au-revoir").json() == {"ok": True}
+    c.post("/api/analyser")
+    while c.get("/api/tache").json()["en_cours"]:
+        tm.sleep(0.05)
+    sid = c.get("/api/tache").json()["resultat"]["sessions"][0]
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp))
+    r = c.get(f"/api/sessions/{sid}/apercu.pdf")
+    assert r.headers["content-disposition"].startswith("inline") and r.content[:4] == b"%PDF"
+    assert not list(temp.glob("facil_rappro_apercu_*"))  # supprimé après envoi

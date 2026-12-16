@@ -14,7 +14,7 @@ Ce plan découpe la réalisation en **lots**, jalonnés et organisés en **sprin
 | **L3 — Persistance et espace** | SQLite, cache par empreinte, référentiel de comptes, dossiers, appariement, archivage | `stockage.py`, `espace.py` | Fait |
 | **L4 — Rapports** | Excel 8 onglets, PDF signable, CSV d'import, identité client et éditeur | `rapports.py` | Fait |
 | **L5 — API et interface** | FastAPI locale, garde d'hôte, interface (tableau de bord, rapprochement en 6 onglets, historique, paramètres, aide), autocomplétion | `api.py`, `web/` | Fait |
-| **L6 — Poste Windows** | Lanceur (fenêtre Edge, arrêt à l'inactivité, journal), mises à jour GitHub, PyInstaller, Inno Setup | `launcher.py`, `mises_a_jour.py`, `packaging/` | Fait ; signature à faire |
+| **L6 — Poste Windows** | Lanceur (fenêtre Edge, arrêt à la fermeture de la fenêtre, journal), mises à jour GitHub, PyInstaller, Inno Setup | `launcher.py`, `mises_a_jour.py`, `packaging/` | Fait ; signature à faire |
 | **L7 — Industrialisation** | Dépôt, protections, CI (garde-données, gitleaks, ruff, pytest Ubuntu et Windows), CodeQL, release, Pages | `.github/`, [politique](06-politique-github-cicd.md) | En cours |
 | **L8 — Documentation et démo** | Ce site, aide intégrée, démo en ligne sur données fictives | `docs/`, `mkdocs.yml`, `scripts/construire_site.py` | En cours |
 | **L9 — Pilote** | Deux cycles de clôture réels chez le client, mesures, corrections | Rapport de pilote, release 1.0.x | À faire |

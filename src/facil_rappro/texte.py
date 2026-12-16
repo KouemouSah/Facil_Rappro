@@ -84,7 +84,9 @@ def _annee(a: str) -> int:
     return n + 2000 if n < 100 else n
 
 
-_DATE_OCR = (re.compile(r"^(\d{2})[1lI|](\d{2})[/.\-](\d{4})$"), re.compile(r"^(\d{2})[/.\-](\d{2})[1lI|](\d{4})$"))
+_DATE_OCR = (re.compile(r"^(\d{2})[1lI|](\d{2})[/.\-](\d{4})$"), re.compile(r"^(\d{2})[/.\-](\d{2})[1lI|](\d{4})$"),
+             # « 00703/2026 » ou « 0703/2026 » : première barre oblique perdue (lue « 0 » ou absente).
+             re.compile(r"^0?(\d{2})(\d{2})[/.\-](\d{4})$"))
 
 
 def reparer_date_ocr(s: str) -> str:

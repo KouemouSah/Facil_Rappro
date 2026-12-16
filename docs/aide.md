@@ -5,7 +5,7 @@ hide:
 ---
 
 <div class="facil-banniere" markdown>
-<span class="facil-badge">:lucide-book-open: Aide · version 1.2.3</span>
+<span class="facil-badge">:lucide-book-open: Aide · version 1.2.4</span>
 
 # Easy Rappro by Facil
 

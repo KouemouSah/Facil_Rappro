@@ -158,7 +158,33 @@ Le bloc **Compte rapproché** permet de compléter l'intitulé, la banque, le co
 
 ## 8. Traiter les écarts
 
-Onglet **Écarts à traiter** : chaque opération non rapprochée reçoit une **proposition**.
+Onglet **Écarts à traiter**. Il se lit de haut en bas.
+
+**1. D'où vient l'écart ?** Pointer deux lignes ne change pas l'écart : les opérations non rapprochées y sont déjà comptées, de part et d'autre. Une fois le relevé et le grand livre bien lus, l'écart final se décompose **exactement** en quatre parts au plus, chacune avec son explication et un bouton **Voir** :
+
+| Part | Ce que cela veut dire | Que faire |
+|---|---|---|
+| Écart déjà présent à l'ouverture | Les suspens du rapprochement précédent | Saisir le rapprochement précédent (§ 7) |
+| Ensembles rapprochés avec une différence | Des montants inégaux ont été pointés ensemble | Les dépointer, ou pointer « avec frais » |
+| Le relevé bancaire lu ne boucle pas | Ouverture + opérations lues ≠ clôture : une ligne manque ou est mal lue. Les indices du comptable sont donnés (montant égal à une ligne, au double d'une ligne, écart divisible par 9) | Vérifier dans **Données lues** avec l'image de la page |
+| L'extrait comptable lu ne boucle pas | Même chose côté comptabilité | Idem |
+
+La somme des parts est l'écart final, au centime.
+
+**2. Points à vérifier avant de valider.** Ils ne changent pas l'écart, mais fausseraient les écritures proposées :
+
+- **Même opération ?** Une opération bancaire et une écriture comptable de montants voisins (3 % au plus), à quelques jours d'intervalle. Par exemple, un virement de 2 000 000 débité 2 012 500 : les 12 500 sont des frais retenus par la banque. **Pointer avec frais** rapproche les deux lignes et propose d'enregistrer la différence en frais bancaires (6318).
+- **Écriture globale de frais reconnue.** Beaucoup de comptables passent une seule écriture pour tous les frais de la période (« AGIOS + FRAIS »). Si son montant est **exactement** égal au total des frais de la période, Easy Rappro la pointe avec eux. Ce total comprend les lignes de frais et d'agios, et les frais retenus dans des virements (par exemple un virement de 2 000 000 débité 2 012 500). Aucun frais n'est alors proposé en écriture une seconde fois. L'ensemble porte le type « frais global » ; dépointez-le si ce n'est pas le cas.
+- **Frais déjà comptabilisés ?** S'il n'y a pas d'égalité exacte mais qu'une écriture de frais du même ordre existe, Easy Rappro ne décide pas à votre place : il vous signale le risque de double comptabilisation. Pointez-la avec les frais qu'elle regroupe (Pointage, sélection multiple).
+- **Opérations non identifiées** : elles iraient au compte d'attente 4711.
+
+**3. Opérations non rapprochées**, regroupées par ce qu'il faut en faire, avec leur total :
+
+- **Opérations bancaires à enregistrer en comptabilité**, sous-totalisées par catégorie (frais, agios, à identifier…) ;
+- **Écritures comptables pas encore passées à la banque** (suspens normaux de fin de période) ;
+- **Opérations bancaires mises en attente ou ignorées**.
+
+**Liste simple** affiche toutes les opérations dans un seul tableau trié par date, avec une colonne Côté ; **Grouper** revient aux groupes. Les filtres (Banque / Comptabilité, traitement) et la zone de recherche (libellé, montant, date) réduisent la liste. Chaque opération non rapprochée reçoit une **proposition** :
 
 ![Onglet Écarts à traiter : catégorie, compte et traitement proposés, modifiables ligne à ligne ou par lot](assets/captures/ecarts.png)
 
@@ -173,11 +199,13 @@ Onglet **Écarts à traiter** : chaque opération non rapprochée reçoit une **
 
 **Modifier une ligne** : changez la catégorie, le compte (la liste propose les comptes déjà utilisés) ou le traitement. L'enregistrement est immédiat.
 
-**Modifier plusieurs lignes** :
+**Modifier plusieurs lignes à la fois** :
 
-1. cochez-les ;
-2. renseignez la catégorie, le compte et/ou l'action dans la barre du haut ;
-3. cliquez sur **Appliquer à la sélection**.
+1. cochez-les (la case d'un groupe coche tout le groupe) ;
+2. une barre **Appliquer aux lignes cochées** apparaît : renseignez la catégorie, le compte et/ou le traitement ;
+3. cliquez sur **Appliquer**.
+
+Cette barre n'est pas un filtre : elle modifie les lignes cochées. Pour réduire la liste, utilisez les filtres au-dessus.
 
 **Mémoriser comme règle** : cochez cette case avant d'appliquer. Les opérations au libellé semblable seront ensuite classées de la même façon.
 
@@ -203,6 +231,10 @@ Onglet **Pointage** : la banque à gauche, la comptabilité à droite. Les filtr
 **Lettrage.** Chaque ensemble d'écritures rapprochées porte un **code de lettrage** unique (AA, AB, AC…), affiché des deux côtés, dans l'annexe du PDF et dans la feuille « Pointages » du classeur Excel. Le code ne change pas quand vous relancez le pointage, et un code défait n'est jamais réattribué. Cliquez sur un code pour afficher toutes les lignes de son ensemble.
 
 Pour **dérapprocher** un ensemble, cliquez sur **✕** à côté de son code : toutes ses lignes, des deux côtés, sont dépointées (après confirmation) et l'opération est tracée dans le journal d'audit. **↻ Relancer le pointage automatique** refait les pointages automatiques et conserve les vôtres.
+
+**Deux vues.** **Deux colonnes** sert à pointer : la banque à gauche, la comptabilité à droite. **Par ensemble lettré** montre une ligne par ensemble : ses lignes banque en face de ses lignes comptables, la différence éventuelle et le type de pointage (automatique, manuel, avec frais), avec les filtres « Automatiques », « Manuels » et « Avec différence ». Les filtres **Entrées / Sorties** valent pour les deux vues.
+
+**Pointer avec frais.** Si la banque a débité plus que la comptabilité (frais retenus sur un virement), sélectionnez les lignes et cliquez sur **⇄ Pointer avec frais** : la différence est proposée en écriture de frais bancaires et n'apparaît pas dans l'écart.
 
 **Rechercher des écritures.** La zone de recherche, au-dessus des deux listes, filtre la banque et la comptabilité en même temps :
 
@@ -336,10 +368,14 @@ Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mise
 | Fichier `.xls` illisible | Ancien format Excel | Ouvrez-le dans Excel et enregistrez-le en `.xlsx` |
 | « Ouvrir le dossier » semble sans effet | L'Explorateur s'ouvrait derrière la fenêtre de l'application (version 1.0.0) | Corrigé en 1.1 : la fenêtre est ramenée au premier plan et un message confirme l'ouverture |
 | La fenêtre ne s'ouvre pas | Edge absent ou bloqué | L'application s'ouvre alors dans le navigateur par défaut ; sinon ouvrez `http://127.0.0.1:8765/` |
-| L'application s'est fermée seule | Fenêtre fermée ou inactive plus de 90 s | Relancez-la ; vos brouillons sont conservés |
+| L'application s'est fermée seule | Fenêtre fermée (le programme s'arrête 20 s après ; un rechargement l'en empêche) | Relancez-la ; vos brouillons sont conservés |
+| Page blanche ou bandeau « La connexion avec Easy Rappro est interrompue » | Avant la 1.2.4, le programme s'arrêtait après 90 s d'inactivité de la fenêtre (veille, fenêtre réduite) | Depuis la 1.2.4, il ne s'arrête plus qu'à la fermeture de la fenêtre. Cliquez sur **↻ Réessayer** ; si le programme a été arrêté, fermez la fenêtre et relancez Easy Rappro : vos rapprochements en cours sont conservés |
+| Besoin de recharger une page | — | Bouton **↻ Actualiser**, en haut à droite |
 | Avertissement SmartScreen à l'installation | Installateur non encore signé | Vérifiez la provenance, puis « Exécuter quand même » ; ou faites installer par votre service informatique |
 | Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il raconte chaque étape : pages lues ou ignorées et pourquoi, lignes extraites, cohérence des soldes, contrôles, correspondances et statut de l'écart, **sans aucun montant**. Pour un cas difficile, activez **Paramètres → Journal de diagnostic → Diagnostic détaillé** : les montants y sont ajoutés. Désactivez-le ensuite, et relisez le journal avant de l'envoyer. |
 | Après une mise à jour, même résultat qu'avant | Les fichiers et brouillons sont relus et refaits automatiquement depuis la 1.2.2 ; un brouillon que vous avez modifié est conservé | Abandonnez ce brouillon (✕ dans « Rapprochements en cours ») puis relancez l'analyse |
 | « Lancer le rapprochement » semble ne rien faire | Un seul côté a pu être lu (souvent : la page du relevé est mal scannée). Avant la 1.2.3, seul un message fugace le signalait | Depuis la 1.2.3, un bandeau « Aucun rapprochement possible » dit ce qui a été lu et ce qui manque. Une page scannée à l'envers ou au bord rogné est désormais lue ; sinon, rescannez la page ou déposez l'export de la banque |
+| Écart important alors que tout semble pointé | Le relevé ou le grand livre a été mal lu (lignes manquantes, document compté plusieurs fois) | Onglet **Écarts à traiter**, « D'où vient l'écart ? » : la part « … ne boucle pas » chiffre le manque ; vérifiez dans **Données lues** |
+| « N exemplaires du même extrait comptable » | Le PDF contient plusieurs impressions du grand livre (avant et après les écritures de régularisation) | Easy Rappro garde la plus complète et écarte les autres ; si les versions diffèrent, vérifiez que c'est la bonne |
 | « Rangée chiffrée non interprétée » | Une rangée du tableau porte des montants mais ni date lisible ni solde : elle n'a pas été retenue comme opération | Ouvrez la page (**p.N**) et, si c'est une opération, ajoutez-la dans **Données lues** (§ 9 bis) |
 | Lecture lente d'un PDF scanné | Chaque page scannée passe par l'OCR (quelques secondes par page) | Le journal indique la durée de chaque page. Préférez un relevé PDF natif, Excel, CSV ou MT940 quand la banque le propose : la lecture est alors instantanée. |
