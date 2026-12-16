@@ -163,6 +163,7 @@ async function vueAccueil() {
         ${t.erreur ? `<div class="petit" style="margin-top:8px;color:#FECDCA">Erreur : ${esc(t.erreur)}</div>` : ""}
       </div>
     </div>
+    ${!enCours && info.fichiers.length && t.resultat?.bilan ? `<div class="statut-bandeau alerte mt" role="alert"><b>Aucun rapprochement possible.</b> ${esc(t.resultat.bilan)}</div>` : ""}
     <div class="grille g2">
       ${zone("banque", "Relevés bancaires", "", info.dossiers.banque)}
       ${zone("compta", "Extraits comptables", "", info.dossiers.compta)}

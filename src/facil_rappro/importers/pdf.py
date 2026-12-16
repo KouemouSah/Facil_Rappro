@@ -110,6 +110,17 @@ def _orientation_sure(mots: list[Mot]) -> bool:
     return bool(nums) and entete.centre("date") < min(nums)
 
 
+def _a_l_envers(mots: list[Mot]) -> bool:
+    """Page scannée tête-bêche : le moteur remet chaque mot à l'endroit, mais leurs positions restent en miroir,
+    si bien que l'en-tête se lit de droite à gauche (montants à gauche de la colonne Date)."""
+    entete = detecter_entete(rangees(mots))
+    if entete is None or "date" not in entete.colonnes:
+        return False
+    nums = [entete.centre(c) for c in entete.colonnes
+            if c in ("debit", "credit", "solde", "solde_debit", "solde_credit", "montant")]
+    return bool(nums) and entete.centre("date") > max(nums)
+
+
 def _verticaux(mots: list[Mot]) -> float:
     longs = [m for m in mots if len(m.texte) >= 4]
     if not longs:
@@ -165,6 +176,11 @@ def mots_page(page, ocr: bool, memo: dict | None = None) -> tuple[list[Mot], str
         if tournes is not None:
             memo["rotation_page"] = memo["rotation"]
             mots = tournes
+    elif _a_l_envers(mots):
+        retourne = _ocr(page, 180, memo)
+        if _score_orientation(retourne) > _score_orientation(mots):
+            memo["rotation_page"] = 180
+            mots = retourne
     return mots, "pdf-ocr"
 
 

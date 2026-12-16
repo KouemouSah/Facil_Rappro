@@ -101,3 +101,17 @@ def test_fichier_retire_avant_son_tour_est_ignore(client, monkeypatch):
     t = _attendre(c, lambda t: not t["en_cours"])
     assert retire_avant_lecture_de_l_extrait and not t["erreur"]
     assert t["resultat"]["erreurs"] == []  # pas d'erreur « fichier introuvable »
+
+
+def test_aucun_rapprochement_est_explique_sans_montant():
+    """Avant la 1.2.3, un fichier dont seul l'extrait comptable était lisible ne produisait qu'un message fugace :
+    le bouton « Lancer » semblait ne rien faire."""
+    from types import SimpleNamespace as NS
+
+    from facil_rappro.api import bilan_sans_rapprochement
+
+    f = NS(nom="etat.pdf", erreur=None, releves=[NS(cote="compta", lignes=[1] * 17)])
+    msg = bilan_sans_rapprochement([f])
+    assert "Aucun relevé bancaire" in msg and "extrait comptable (17 lignes)" in msg
+    vide = NS(nom="scan.pdf", erreur=None, releves=[])
+    assert "Aucun tableau" in bilan_sans_rapprochement([vide])
