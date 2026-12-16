@@ -120,3 +120,43 @@ def test_bridage_energetique_sans_effet_hors_windows():
     from facil_rappro.systeme import desactiver_bridage_energetique
 
     assert desactiver_bridage_energetique() is False
+
+
+def _journal_d_analyse(espace, caplog, detaille: bool) -> tuple[str, object]:
+    c = TestClient(creer_app(espace))
+    assert c.put("/api/journal", json={"detaille": detaille}).json()["detaille"] is detaille
+    with caplog.at_level(logging.INFO, logger="facil_rappro"):
+        _analyser(c)
+    (b,) = lire_fichier(next(espace.dossier_banque.iterdir()), "banque")
+    return "\n".join(caplog.messages), b
+
+
+def test_journal_par_defaut_sans_montants(espace, caplog):
+    texte, b = _journal_d_analyse(espace, caplog, detaille=False)
+    assert "solde d'ouverture lu" in texte and "ouverture + mouvements = clôture : conforme" in texte
+    assert str(b.solde_cloture) not in texte and str(b.solde_ouverture) not in texte
+    assert b.numero_compte not in texte  # numéro de compte abrégé
+    assert "Diagnostic détaillé" not in texte
+
+
+def test_journal_diagnostic_detaille_avec_montants(espace, caplog):
+    texte, b = _journal_d_analyse(espace, caplog, detaille=True)
+    assert "Diagnostic détaillé ACTIVÉ" in texte
+    assert str(b.solde_cloture) in texte and b.numero_compte in texte
+
+
+def test_reglage_du_journal_memorise(espace):
+    c = TestClient(creer_app(espace))
+    assert c.get("/api/journal").json()["detaille"] is False
+    c.put("/api/journal", json={"detaille": True})
+    assert TestClient(creer_app(espace)).get("/api/journal").json()["detaille"] is True  # au redémarrage
+    c.put("/api/journal", json={"detaille": False})
+
+
+def test_masquage_des_montants_dans_les_messages():
+    from facil_rappro import journal as J
+
+    J.regler(False)
+    assert J.texte("Écart non justifié de -1 234 567,89 : pointer") == "Écart non justifié de ••• : pointer"
+    assert J.texte("Relevé du 01/09/2026 au 31/10/2026") == "Relevé du 01/09/2026 au 31/10/2026"
+    assert J.compte("00012345678") == "…5678"
