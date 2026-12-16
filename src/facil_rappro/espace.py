@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from .importers import EXTENSIONS, empreinte, lire_fichier
 from .modeles import Releve
 from .stockage import Stockage
+
+JOURNAL = logging.getLogger("facil_rappro.analyse")
 
 A_TRAITER = "1_A_TRAITER"
 BANQUE = "RELEVES_BANQUE"
@@ -102,14 +106,19 @@ class Espace:
             h = empreinte(f)
             fichier = Fichier(str(f), f.name, cote, f.stat().st_size, h)
             releves = self.stockage.cache_lire(h)
+            if releves is not None:
+                JOURNAL.info("%s : déjà lu (cache)", f.name)
             if releves is None:
+                t0 = time.perf_counter()
                 if progression:
                     progression(f"Lecture de {f.name}", i, len(liste))
                 try:
                     releves = lire_fichier(f, cote, progression=(lambda n, t, nom=f.name, i=i: progression(
                         f"Lecture de {nom} — page {n}/{t}", i, len(liste))) if progression else None)
                     self.stockage.cache_ecrire(h, f.name, releves)
+                    JOURNAL.info("%s : lu en %.1f s", f.name, time.perf_counter() - t0)
                 except Exception as e:  # un fichier illisible ne bloque pas les autres
+                    JOURNAL.exception("%s : illisible après %.1f s", f.name, time.perf_counter() - t0)
                     fichier.erreur = str(e)
                     releves = []
             for r in releves:
