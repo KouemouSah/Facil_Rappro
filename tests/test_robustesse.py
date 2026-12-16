@@ -240,6 +240,7 @@ def test_date_rognee_au_bord_du_scan_reprend_la_date_de_valeur():
     lignes, _ = extraire_lignes(rangs, D.detecter_entete(rangs), "banque", 1, "B")
     assert [(lg.date, lg.debit) for lg in lignes] == [(date(2026, 10, 15), 4000), (date(2026, 8, 25), 1000)]
     assert all("rognée" in lg.alertes[0] for lg in lignes)
+    assert [lg.libelle for lg in lignes] == ["VIREMENT GAMMA", "FRAIS TENUE"]  # pas de « /10/2026 » au libellé
 
 
 def test_date_entiere_inchangee_meme_avec_colonne_valeur():

@@ -16,7 +16,7 @@ from rapidfuzz import fuzz
 
 from . import __version__
 from .modeles import ZERO, Ligne, Releve, en_json
-from .texte import compact, fmt_date, fmt_montant, lire_date
+from .texte import compact, fmt_date, fmt_montant, lire_date, lire_montant
 
 MOIS_COURTS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
 # Nombre de décimales d'affichage par devise (ISO 4217) ; 2 par défaut.
@@ -98,6 +98,7 @@ class Pointage:
     score: float = 100.0
     ecart: Decimal = ZERO
     motif: str = ""
+    code: str = ""  # code de lettrage, stable : AA, AB… (un par ensemble d'écritures rapprochées)
 
 
 def _jetons_ref(ligne: Ligne) -> set[str]:
@@ -247,6 +248,7 @@ class Session:
     valide_par: str = ""
     note: str = ""
     version: str = ""  # version d'Easy Rappro qui a lu les pièces et créé le rapprochement
+    lettrage_suivant: int = 0  # prochain code de lettrage : un code dépointé n'est jamais réattribué
 
     # Lignes reportées de la période précédente (suspens non soldés) : ajoutées aux listes, marquées.
     def lignes_banque(self) -> list[Ligne]:
@@ -278,9 +280,42 @@ def nouvelle_session(compte: Compte, banque: Releve, compta: Releve, p: Parametr
                 cible.lignes.insert(i - 1, ligne)
     report_ouverture(s, p)
     s.pointages = pointer(banque.lignes, compta.lignes, p)
+    lettrer(s)
     classer(s, p)
     s.trace("rapprochement automatique", pointages=len(s.pointages))
     return s
+
+
+def code_lettrage(n: int) -> str:
+    """0 → AA, 1 → AB, … 675 → ZZ, 676 → AAA."""
+    lettres, largeur = "ABCDEFGHIJKLMNOPQRSTUVWXYZ", 2
+    while n >= 26 ** largeur:
+        n -= 26 ** largeur
+        largeur += 1
+    code = ""
+    for _ in range(largeur):
+        n, r = divmod(n, 26)
+        code = lettres[r] + code
+    return code
+
+
+def lettrer(s: Session, anciens: list | None = None) -> None:
+    """Donne un code de lettrage aux pointages qui n'en ont pas. Un pointage automatique recréé à l'identique
+    (mêmes lignes) retrouve son ancien code : relancer le pointage ne renumérote pas tout."""
+    repris = {(tuple(sorted(pt.banque)), tuple(sorted(pt.compta))): pt.code for pt in anciens or [] if pt.code}
+    pris = {pt.code for pt in s.pointages if pt.code}
+    for pt in s.pointages:
+        if pt.code:
+            continue
+        ancien = repris.get((tuple(sorted(pt.banque)), tuple(sorted(pt.compta))))
+        if ancien and ancien not in pris:
+            pt.code = ancien
+        else:
+            while code_lettrage(s.lettrage_suivant) in pris:
+                s.lettrage_suivant += 1
+            pt.code = code_lettrage(s.lettrage_suivant)
+            s.lettrage_suivant += 1
+        pris.add(pt.code)
 
 
 LIGNE_OUVERTURE = "RC0"
@@ -533,7 +568,7 @@ def controles(s: Session, p: Parametres) -> list[dict]:
             ajoute(code + "b", f"Totaux du {nom}", "ok" if ok else "erreur",
                    f"Débits {f(td)} / crédits {f(tc)} " + ("conformes aux totaux imprimés." if ok else
                    f"différents des totaux imprimés ({f(rel.total_debit_annonce)} / {f(rel.total_credit_annonce)})."))
-        corrigees = [ligne for ligne in propres if ligne.alertes]
+        corrigees = [ligne for ligne in propres if ligne.alertes and not ligne.verifiee]
         if corrigees:
             ajoute(code + "c", f"Qualité de lecture du {nom}", "alerte",
                    f"{len(corrigees)} ligne(s) corrigée(s) ou incertaine(s) : à vérifier (repérées en orange).")
@@ -668,15 +703,20 @@ def pointer_manuellement(s: Session, banque: list[str], compta: list[str], p: Pa
     pt = Pointage(_id(), banque, compta, "manuel", 100.0, total_b - total_c,
                   "Pointage manuel" + (f" avec écart {total_b - total_c}" if total_b != total_c else ""))
     s.pointages.append(pt)
+    lettrer(s)
     classer(s, p)
-    s.trace("pointage manuel", banque=banque, compta=compta, ecart=str(pt.ecart))
+    s.trace("pointage manuel", lettrage=pt.code, banque=banque, compta=compta, ecart=str(pt.ecart))
     return pt
 
 
 def depointer(s: Session, pointage_id: str, p: Parametres) -> None:
-    s.pointages = [pt for pt in s.pointages if pt.id != pointage_id]
+    """Dépointe un ensemble, désigné par son identifiant ou son code de lettrage."""
+    vise = next((pt for pt in s.pointages if pointage_id in (pt.id, pt.code)), None)
+    if vise is None:
+        raise ValueError(f"Lettrage {pointage_id} introuvable.")
+    s.pointages = [pt for pt in s.pointages if pt is not vise]
     classer(s, p)
-    s.trace("dépointage", pointage=pointage_id)
+    s.trace("dépointage", lettrage=vise.code, banque=vise.banque, compta=vise.compta)
 
 
 def reclasser(s: Session, ligne_id: str, p: Parametres, **champs) -> None:
@@ -687,10 +727,127 @@ def reclasser(s: Session, ligne_id: str, p: Parametres, **champs) -> None:
 
 
 def relancer(s: Session, p: Parametres) -> None:
+    anciens = list(s.pointages)
     manuels = [pt for pt in s.pointages if pt.mode == "manuel"]
     s.pointages = pointer(s.banque.lignes, s.compta.lignes, p, manuels)
+    lettrer(s, anciens)
     classer(s, p)
     s.trace("relance du pointage automatique")
+
+
+CHAMPS_LIGNE = ("date", "date_valeur", "libelle", "reference", "piece", "debit", "credit")
+
+
+def _document(s: Session, cote: str) -> Releve:
+    if cote not in ("banque", "compta"):
+        raise ValueError("Côté inconnu : banque ou compta.")
+    return s.banque if cote == "banque" else s.compta
+
+
+def _valeurs_ligne(champs: dict) -> dict:
+    v: dict = {}
+    for k in CHAMPS_LIGNE:
+        if k not in champs:
+            continue
+        brut = champs[k]
+        if k in ("date", "date_valeur"):
+            d = lire_date(brut) if brut not in (None, "") else None
+            if brut not in (None, "") and d is None:
+                raise ValueError(f"Date illisible : {brut}")
+            v[k] = d
+        elif k in ("debit", "credit"):
+            m = lire_montant(str(brut)) if brut not in (None, "") else ZERO
+            if m is None or m < 0:
+                raise ValueError(f"Montant illisible : {brut}")
+            v[k] = m
+        else:
+            v[k] = str(brut or "").strip()
+    return v
+
+
+def _liberer(s: Session, lid: str) -> list[str]:
+    """Retire les pointages qui contiennent la ligne (ils reposaient sur l'ancienne valeur)."""
+    defaits = [pt for pt in s.pointages if lid in pt.banque + pt.compta]
+    s.pointages = [pt for pt in s.pointages if pt not in defaits]
+    return [pt.code for pt in defaits]
+
+
+def modifier_ligne(s: Session, lid: str, champs: dict, p: Parametres) -> Ligne:
+    """Correction d'une ligne mal lue. Une ligne confirmée sans changement est seulement marquée vérifiée."""
+    ligne = s.index().get(lid)
+    if ligne is None:
+        raise ValueError(f"Ligne {lid} introuvable.")
+    v = _valeurs_ligne(champs)
+    if ("debit" in v or "credit" in v) and v.get("debit", ligne.debit) > 0 and v.get("credit", ligne.credit) > 0:
+        raise ValueError("Une ligne porte un débit ou un crédit, pas les deux.")
+    avant = {k: en_json(getattr(ligne, k)) for k in v if getattr(ligne, k) != v[k]}
+    for k in avant:
+        setattr(ligne, k, v[k])
+    ligne.verifiee = True
+    if not avant:
+        s.trace("ligne confirmée", ligne=lid)
+        return ligne
+    ligne.alertes = [a for a in ligne.alertes if a.startswith("reporté")] + [
+        "corrigée à la main (avant : " + ", ".join(f"{k} {x}" for k, x in avant.items()) + ")"]
+    defaits = _liberer(s, lid) if {"debit", "credit", "date", "date_valeur"} & avant.keys() else []
+    s.trace("correction de ligne", ligne=lid, avant=avant,
+            apres={k: en_json(getattr(ligne, k)) for k in avant}, lettrages_defaits=defaits)
+    if defaits:
+        relancer(s, p)
+    else:
+        classer(s, p)
+    return ligne
+
+
+def ajouter_ligne(s: Session, cote: str, champs: dict, p: Parametres) -> Ligne:
+    """Ligne oubliée par la lecture (illisible, page manquante)."""
+    doc = _document(s, cote)
+    v = _valeurs_ligne(champs)
+    if not v.get("date"):
+        raise ValueError("La date est obligatoire.")
+    if bool(v.get("debit", ZERO)) == bool(v.get("credit", ZERO)):
+        raise ValueError("Indiquez soit un débit, soit un crédit.")
+    prefixe = "MB" if cote == "banque" else "MC"
+    n = 1 + max((int(x.id[2:]) for x in doc.lignes if x.id.startswith(prefixe) and x.id[2:].isdigit()), default=0)
+    ligne = Ligne(id=f"{prefixe}{n}", cote=cote, date=v["date"], libelle=v.get("libelle", ""),  # type: ignore[arg-type]
+                  debit=v.get("debit", ZERO), credit=v.get("credit", ZERO), date_valeur=v.get("date_valeur"),
+                  reference=v.get("reference", ""), piece=v.get("piece", ""), verifiee=True,
+                  alertes=["ajoutée à la main"])
+    doc.lignes.append(ligne)
+    doc.lignes.sort(key=lambda x: (x.id.startswith("R") is False, x.date or date.min))
+    s.trace("ajout de ligne", ligne=ligne.id, cote=cote, **{k: en_json(x) for k, x in v.items()})
+    relancer(s, p)
+    return ligne
+
+
+def supprimer_ligne(s: Session, lid: str, p: Parametres) -> None:
+    """Ligne fantôme (pied de page, état lu par erreur). La suppression est tracée avec ses valeurs."""
+    ligne = s.index().get(lid)
+    if ligne is None:
+        raise ValueError(f"Ligne {lid} introuvable.")
+    doc = _document(s, ligne.cote)
+    doc.lignes = [x for x in doc.lignes if x.id != lid]
+    defaits = _liberer(s, lid)
+    s.classements.pop(lid, None)
+    s.trace("suppression de ligne", ligne=lid, valeurs={k: en_json(getattr(ligne, k)) for k in CHAMPS_LIGNE},
+            lettrages_defaits=defaits)
+    relancer(s, p)
+
+
+def modifier_soldes(s: Session, cote: str, champs: dict) -> None:
+    """Solde d'ouverture ou de clôture mal lu (ou introuvable) sur un document."""
+    doc = _document(s, cote)
+    avant, apres = {}, {}
+    for k in ("solde_ouverture", "solde_cloture"):
+        if k in champs:
+            v = lire_montant(str(champs[k])) if champs[k] not in (None, "") else None
+            if champs[k] not in (None, "") and v is None:
+                raise ValueError(f"Montant illisible : {champs[k]}")
+            if v != getattr(doc, k):
+                avant[k], apres[k] = en_json(getattr(doc, k)), en_json(v)
+                setattr(doc, k, v)
+    if avant:
+        s.trace("correction de solde", cote=cote, avant=avant, apres=apres)
 
 
 def suspens_pour_suite(s: Session) -> dict:
@@ -715,6 +872,7 @@ def ligne_depuis_json(d: dict) -> Ligne:
         date_valeur=lire_date(d.get("date_valeur")), reference=d.get("reference", ""), piece=d.get("piece", ""),
         solde=Decimal(str(d["solde"])) if d.get("solde") is not None else None, confiance=d.get("confiance", 1.0),
         alertes=list(d.get("alertes", [])), page=d.get("page"), source=d.get("source", ""),
+        verifiee=bool(d.get("verifiee", False)),
     )
 
 
@@ -727,6 +885,7 @@ def releve_depuis_json(d: dict) -> Releve:
         solde_cloture=dec(d.get("solde_cloture")), total_debit_annonce=dec(d.get("total_debit_annonce")),
         total_credit_annonce=dec(d.get("total_credit_annonce")), alertes=list(d.get("alertes", [])),
         empreinte=d.get("empreinte", ""), methode=d.get("methode", ""), pages=list(d.get("pages", [])),
+        notes=list(d.get("notes", [])), rotations={str(k): int(v) for k, v in (d.get("rotations") or {}).items()},
     )
 
 
@@ -735,7 +894,7 @@ def session_en_json(s: Session) -> dict:
         "id": s.id, "compte": asdict(s.compte), "banque": s.banque, "compta": s.compta, "debut": s.debut, "fin": s.fin,
         "precedent": s.precedent, "pointages": [asdict(pt) for pt in s.pointages], "classements": s.classements,
         "journal": s.journal, "statut": s.statut, "cree_le": s.cree_le, "valide_le": s.valide_le,
-        "valide_par": s.valide_par, "note": s.note, "version": s.version,
+        "valide_par": s.valide_par, "note": s.note, "version": s.version, "lettrage_suivant": s.lettrage_suivant,
     })
 
 
@@ -748,6 +907,8 @@ def session_depuis_json(d: dict) -> Session:
         valide_par=d.get("valide_par", ""), note=d.get("note", ""), version=d.get("version", ""),
     )
     s.pointages = [Pointage(**{**pt, "ecart": Decimal(str(pt.get("ecart", 0)))}) for pt in d.get("pointages", [])]
+    s.lettrage_suivant = int(d.get("lettrage_suivant", 0))
+    lettrer(s)  # brouillons antérieurs à la 1.2.3 : codes attribués à la lecture
     return s
 
 

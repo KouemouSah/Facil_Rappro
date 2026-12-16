@@ -200,10 +200,37 @@ Onglet **Pointage** : la banque à gauche, la comptabilité à droite. Les filtr
 3. Vérifiez la barre du bas : les totaux de chaque côté et la **différence**.
 4. Cliquez sur **⇄ Pointer**.
 
-Pour défaire un pointage, cliquez sur **✕** à côté de son numéro (#). **↻ Relancer le pointage automatique** refait les pointages automatiques et conserve les vôtres.
+**Lettrage.** Chaque ensemble d'écritures rapprochées porte un **code de lettrage** unique (AA, AB, AC…), affiché des deux côtés, dans l'annexe du PDF et dans la feuille « Pointages » du classeur Excel. Le code ne change pas quand vous relancez le pointage, et un code défait n'est jamais réattribué. Cliquez sur un code pour afficher toutes les lignes de son ensemble.
+
+Pour **dérapprocher** un ensemble, cliquez sur **✕** à côté de son code : toutes ses lignes, des deux côtés, sont dépointées (après confirmation) et l'opération est tracée dans le journal d'audit. **↻ Relancer le pointage automatique** refait les pointages automatiques et conserve les vôtres.
+
+**Rechercher des écritures.** La zone de recherche, au-dessus des deux listes, filtre la banque et la comptabilité en même temps :
+
+| Vous tapez | Easy Rappro affiche |
+|---|---|
+| `dupont`, `frais` | les lignes dont le libellé, la pièce ou la référence contient ce texte (accents et majuscules ignorés) |
+| `1 250 000`, `1250000`, `12,50` | les lignes de ce montant, quelle que soit la façon de l'écrire |
+| `15/10`, `15/10/2026`, `10/2026` | les lignes de ce jour ou de ce mois (date d'opération ou de valeur) |
+| `AB` | les lignes de l'ensemble lettré AB |
+| `frais 10/2026` | plusieurs critères à la fois : les frais d'octobre |
 
 !!! note "Pointer avec un écart"
     Vous pouvez pointer des lignes de montants différents. L'écart est enregistré et reste visible dans l'écart final : rien n'est masqué.
+
+## 9 bis. Vérifier et corriger les données lues
+
+Onglet **Données lues** : les lignes telles qu'Easy Rappro les a lues dans vos fichiers. Celles en **orange** sont à vérifier (montant ou solde corrigé par le solde courant, date rognée au scan, ligne incertaine).
+
+- **p.N** affiche la page de la pièce, à l'endroit, avec la ligne concernée : comparez.
+- **✓** : la ligne est juste. Elle devient « vérifiée » et ne compte plus dans le contrôle de qualité de lecture (C3c/C4c).
+- **✎** : corrigez la date, la date de valeur, le libellé, la pièce, la référence, le débit ou le crédit. Si le montant ou la date change, l'ensemble lettré qui contenait la ligne est défait et le pointage automatique est relancé.
+- **✕** : supprimez une ligne lue par erreur (pied de page, ligne d'un état déjà établi).
+- **+ Ajouter une ligne** : saisissez une opération que la lecture a manquée.
+- **Corriger les soldes** : rectifiez un solde d'ouverture ou de clôture mal lu ; le contrôle « ouverture + mouvements = clôture » est recalculé.
+
+Chaque correction est enregistrée dans le **journal d'audit** du rapprochement, avec la valeur d'avant et la valeur d'après. Un rapprochement validé n'est plus modifiable.
+
+**Détail de la lecture.** Sur le tableau de bord, sous chaque fichier, **Détail de la lecture** indique les pages ignorées et pourquoi, les pages sans opération, les avertissements (période corrigée, fichier déposé du mauvais côté, rangée chiffrée non interprétée) et le nombre de lignes à vérifier.
 
 ## 10. Écritures à passer
 
@@ -314,4 +341,5 @@ Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mise
 | Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il raconte chaque étape : pages lues ou ignorées et pourquoi, lignes extraites, cohérence des soldes, contrôles, correspondances et statut de l'écart, **sans aucun montant**. Pour un cas difficile, activez **Paramètres → Journal de diagnostic → Diagnostic détaillé** : les montants y sont ajoutés. Désactivez-le ensuite, et relisez le journal avant de l'envoyer. |
 | Après une mise à jour, même résultat qu'avant | Les fichiers et brouillons sont relus et refaits automatiquement depuis la 1.2.2 ; un brouillon que vous avez modifié est conservé | Abandonnez ce brouillon (✕ dans « Rapprochements en cours ») puis relancez l'analyse |
 | « Lancer le rapprochement » semble ne rien faire | Un seul côté a pu être lu (souvent : la page du relevé est mal scannée). Avant la 1.2.3, seul un message fugace le signalait | Depuis la 1.2.3, un bandeau « Aucun rapprochement possible » dit ce qui a été lu et ce qui manque. Une page scannée à l'envers ou au bord rogné est désormais lue ; sinon, rescannez la page ou déposez l'export de la banque |
+| « Rangée chiffrée non interprétée » | Une rangée du tableau porte des montants mais ni date lisible ni solde : elle n'a pas été retenue comme opération | Ouvrez la page (**p.N**) et, si c'est une opération, ajoutez-la dans **Données lues** (§ 9 bis) |
 | Lecture lente d'un PDF scanné | Chaque page scannée passe par l'OCR (quelques secondes par page) | Le journal indique la durée de chaque page. Préférez un relevé PDF natif, Excel, CSV ou MT940 quand la banque le propose : la lecture est alors instantanée. |

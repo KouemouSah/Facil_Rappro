@@ -33,6 +33,7 @@ class Ligne:
     alertes: list[str] = field(default_factory=list)
     page: int | None = None
     source: str = ""
+    verifiee: bool = False  # confirmée ou corrigée par l'utilisateur dans « Données lues »
 
     @property
     def flux(self) -> Decimal:
@@ -63,6 +64,8 @@ class Releve:
     empreinte: str = ""
     methode: str = ""  # csv, xlsx, ofx, pdf-texte, pdf-ocr
     pages: list[int] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)  # décisions de lecture par page (ignorée, sans opération…)
+    rotations: dict[str, int] = field(default_factory=dict)  # n° de page → rotation appliquée pour la lire
 
     def total_flux(self) -> Decimal:
         return sum((ligne.flux for ligne in self.lignes), ZERO)

@@ -77,9 +77,26 @@ def test_parcours_utilisateur(page, url):
     page.click("[data-onglet=ecritures]")
     page.wait_for_selector("td:has-text('6318')")
     page.click("[data-onglet=pointage]")
+    # Recherche par code de lettrage : l'ensemble AA, des deux côtés.
+    page.fill("#recherche", "AA")
+    page.wait_for_selector("#nb-trouves:has-text('trouvée')")
+    assert page.locator("#listes [data-code='AA']").count() >= 2
+    page.fill("#recherche", "")
+    page.wait_for_selector(".puce[data-filtre='banque:pointees']")
     page.click(".puce[data-filtre='banque:pointees']")
+    page.once("dialog", lambda d: d.accept())
     page.locator("[data-depointer]").first.click()
     page.wait_for_selector("text=Dépointé")
+
+    # Correction d'une ligne lue : tracée dans le journal d'audit.
+    page.click("[data-onglet=sources]")
+    page.locator("[data-modifier]").first.click()
+    page.fill("#l-libelle", "LIBELLE CORRIGE E2E")
+    page.click("#l-ok")
+    page.wait_for_selector("text=Ligne corrigée")
+    page.wait_for_selector("td:has-text('LIBELLE CORRIGE E2E')")
+    page.click("[data-onglet=journal]")
+    page.wait_for_selector("td:has-text('correction de ligne')")
 
     page.click("#valider")
     page.fill("#v-user", "Testeur E2E")

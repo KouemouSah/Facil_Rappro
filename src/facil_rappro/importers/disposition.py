@@ -301,8 +301,11 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
         textes: dict[str, list[str]] = {}
         dates: list = []
         conf = []
+        candidat = _date_tronquee(mots, entete)
         for m in mots:
             conf.append(m.conf)
+            if m is candidat and not lire_date(m.texte):
+                continue  # « /10/2026 » : fragment de date, pas du libellé
             if re.fullmatch(r"\s*\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\s*", m.texte) and \
                     _plus_proche(m.xc, entete, set(entete.colonnes)) in ("date", "date_valeur", None):
                 dates.append((m.xc, lire_date(m.texte)))
@@ -324,7 +327,7 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
             textes.setdefault(_colonne_texte(m, entete), []).append(m.texte)
         libelle = " ".join(textes.get("libelle", []))
         n = norm(texte_rangee)
-        tronquee = _date_tronquee(mots, entete)
+        tronquee = candidat
         if tronquee is not None:
             x_val = entete.centre("date_valeur")
             valeurs = [d for x, d in dates if d and abs(x - x_val) < abs(x - x_date)]
@@ -352,6 +355,9 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
             elif lignes and libelle and not montants and not fige and len(libelle) > 3 and \
                     (y_prec is None or y - y_prec <= 2.2 * (median(pas) if pas else 3 * max(m.h for m in rangee))):
                 lignes[-1].libelle = (lignes[-1].libelle + " " + libelle).strip()
+            elif {"debit", "credit", "montant"} & montants.keys() and not fige:
+                # Une rangée chiffrée qu'on ne sait pas interpréter n'est jamais écartée en silence.
+                info.setdefault("non_lues", []).append(texte_rangee.strip())
             continue
         dates.sort()
         d_op = dates[0][1] if dates else None
