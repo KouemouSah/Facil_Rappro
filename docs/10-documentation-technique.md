@@ -27,7 +27,7 @@ flowchart TB
   subgraph FACADES["Façades"]
     API["api.py — FastAPI<br/>127.0.0.1, garde Host, tâche de fond"]
     MCP["mcp_serveur.py — stdio<br/>outils à retour agrégé"]
-    LAN["launcher.py — uvicorn, port,<br/>arrêt à l'inactivité"]
+    LAN["launcher.py — uvicorn, port,<br/>arrêt à la fermeture de la fenêtre"]
   end
   subgraph METIER["Domaine"]
     MOT["moteur.py — pointage, classement,<br/>état, contrôles, écritures, explication"]
@@ -284,6 +284,7 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | Méthode | Route | Rôle |
 |---|---|---|
 | GET | `/api/version` | Version et identité de l'éditeur (sert aussi de signe de vie) |
+| POST | `/api/au-revoir` | Envoyé par la fenêtre à sa fermeture (`pagehide`, `sendBeacon`) : le lanceur s'arrête `FERMETURE_GRACE` (20 s) plus tard, sauf si une requête arrive (rechargement). Une requête refusée (403, page étrangère) ne compte ni comme signe de vie ni comme adieu |
 | GET | `/api/etat` | Tableau de bord : dossiers, fichiers à traiter et documents reconnus, brouillons, nombre de validés, entreprise, tâche |
 | POST | `/api/analyser` | Lance l'analyse en tâche de fond |
 | GET | `/api/tache` | Progression et résultat de l'analyse |
@@ -353,7 +354,10 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 - **État** global `S` : vue courante, onglet, sélections, filtres, suggestions.
 - **Automatismes** :
     - surveillance des dossiers toutes les 5 s sur le tableau de bord, avec lancement de l'analyse si un fichier n'a pas été lu ;
-    - signe de vie `GET /api/version` toutes les 20 s, utilisé par l'arrêt à l'inactivité du lanceur ;
+    - signe de vie `GET /api/version` toutes les 20 s ; adieu `POST /api/au-revoir` à la fermeture. Le lanceur ne s'arrête plus sur le silence (Windows et Edge endorment les minuteries d'une fenêtre inactive : l'arrêt après 90 s laissait une fenêtre sans serveur, pages blanches), sauf après 12 h (`INACTIVITE_MAX`, fenêtre disparue sans adieu) ;
+    - connexion perdue (`fetch` en échec) : bandeau `#connexion` avec « Réessayer », jamais de page blanche (`route()` affiche une carte d'erreur si une vue échoue) ; bouton « ↻ Actualiser » ; vérification au retour au premier plan (`visibilitychange`) ;
+    - confirmations par `confirmer()` (boîte à la charte, bouton rouge et focus sur Annuler pour une action destructrice), plus aucun `confirm()` du navigateur ;
+    - aperçu PDF dans une modale (`iframe`, lecteur PDF intégré d'Edge), fichier temporaire supprimé après envoi (`BackgroundTask`) ;
     - vérification de mise à jour 3 s après le démarrage.
 - **Onglets du rapprochement** : Synthèse, Écarts à traiter, Pointage, Écritures à passer, Données lues, Journal.
 - **Autocomplétion** : éléments `<datalist>` alimentés par `/api/suggestions`.

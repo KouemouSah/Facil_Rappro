@@ -94,9 +94,27 @@ def test_parcours_utilisateur(page, url):
     page.fill("#recherche", "")
     page.wait_for_selector(".puce[data-filtre='banque:pointees']")
     page.click(".puce[data-filtre='banque:pointees']")
-    page.once("dialog", lambda d: d.accept())
+    page.on("dialog", lambda d: (_ for _ in ()).throw(AssertionError("boîte native du navigateur")))
     page.locator("[data-depointer]").first.click()
+    page.wait_for_selector("#c-ok.btn-danger-plein")  # confirmation à la charte, bouton rouge
+    page.click("#c-annuler")
+    page.locator("[data-depointer]").first.click()
+    page.click("#c-ok")
     page.wait_for_selector("text=Dépointé")
+
+    # Aperçu PDF dans l'application, pas dans une autre fenêtre.
+    page.click("#apercu")
+    page.wait_for_selector(".modale-boite.large iframe[src*='apercu.pdf']")
+    page.click(".modale-fermer")
+
+    # Programme injoignable : un bandeau, jamais une page blanche ; Réessayer rétablit.
+    page.route("**/api/**", lambda r: r.abort())
+    page.click("#actualiser")
+    page.wait_for_selector("#connexion:not([hidden])")
+    page.unroute("**/api/**")
+    page.click("#reessayer")
+    page.wait_for_selector("#connexion", state="hidden")
+    page.wait_for_selector(".onglets")
 
     # Correction d'une ligne lue : tracée dans le journal d'audit.
     page.click("[data-onglet=sources]")

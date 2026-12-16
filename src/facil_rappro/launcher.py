@@ -28,7 +28,19 @@ def configurer_journal() -> None:
     nombres de lignes et durées seulement."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr, force=True,
                         format="%(asctime)s %(levelname)s %(name)s — %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
-INACTIVITE_MAX = 90  # secondes sans signe de vie de l'interface avant arrêt
+# Arrêt du serveur. Windows et Edge endorment une fenêtre inactive (réduite, veille, onglet en sommeil) : ses
+# minuteries ne tournent plus et le « signe de vie » cesse. S'arrêter après 90 s de silence laissait donc une
+# fenêtre ouverte, mais sans serveur : pages blanches. Désormais, la fenêtre annonce sa fermeture (« au revoir ») ;
+# le serveur s'arrête FERMETURE_GRACE secondes après, sauf si une requête arrive entre-temps (rechargement, autre
+# fenêtre). Le silence seul n'arrête le serveur qu'au bout d'INACTIVITE_MAX (fenêtre disparue sans prévenir).
+INACTIVITE_MAX = 12 * 3600
+FERMETURE_GRACE = 20
+
+
+def doit_s_arreter(etat: dict, maintenant: float) -> bool:
+    if etat["adieu"] is not None and maintenant - etat["adieu"] >= FERMETURE_GRACE:
+        return True
+    return etat["vu"] and maintenant - etat["t"] > INACTIVITE_MAX
 
 
 def _port_libre(prefere: int) -> int:
@@ -112,13 +124,20 @@ def main(argv: list[str] | None = None) -> None:
 
     espace = Espace(Path(args.espace) if args.espace else None)
     app = creer_app(espace)
-    dernier_signe = {"t": time.time(), "vu": False}
+    dernier_signe = {"t": time.time(), "vu": False, "adieu": None}
 
     @app.middleware("http")
     async def signe_de_vie(request, call_next):
-        dernier_signe["t"] = time.time()
-        dernier_signe["vu"] = True
-        return await call_next(request)
+        reponse = await call_next(request)
+        if reponse.status_code == 403:  # requête refusée (page étrangère) : ni signe de vie, ni adieu
+            return reponse
+        if request.url.path == "/api/au-revoir":
+            dernier_signe["adieu"] = time.time()
+        else:
+            dernier_signe["t"] = time.time()
+            dernier_signe["vu"] = True
+            dernier_signe["adieu"] = None  # rechargement ou nouvelle fenêtre : on reste
+        return reponse
 
     port = _port_libre(args.port)
     config = uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning", access_log=False)
@@ -126,8 +145,10 @@ def main(argv: list[str] | None = None) -> None:
 
     def surveiller():
         while not serveur.should_exit:
-            time.sleep(5)
-            if dernier_signe["vu"] and time.time() - dernier_signe["t"] > INACTIVITE_MAX:
+            time.sleep(2)
+            if doit_s_arreter(dernier_signe, time.time()):
+                logging.getLogger("facil_rappro").info(
+                    "Arrêt : %s", "fenêtre fermée" if dernier_signe["adieu"] else "aucune activité depuis 12 h")
                 serveur.should_exit = True
 
     if not args.permanent and not args.sans_fenetre:
