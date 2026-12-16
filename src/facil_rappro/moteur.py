@@ -14,6 +14,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from rapidfuzz import fuzz
 
+from . import __version__
 from .modeles import ZERO, Ligne, Releve, en_json
 from .texte import compact, fmt_date, fmt_montant, lire_date
 
@@ -245,6 +246,7 @@ class Session:
     valide_le: str = ""
     valide_par: str = ""
     note: str = ""
+    version: str = ""  # version d'Easy Rappro qui a lu les pièces et créé le rapprochement
 
     # Lignes reportées de la période précédente (suspens non soldés) : ajoutées aux listes, marquées.
     def lignes_banque(self) -> list[Ligne]:
@@ -265,7 +267,7 @@ def nouvelle_session(compte: Compte, banque: Releve, compta: Releve, p: Parametr
                      precedent: dict | None = None) -> Session:
     debut = banque.debut or compta.debut
     fin = banque.fin or compta.fin
-    s = Session(_id(), compte, banque, compta, debut, fin, precedent)
+    s = Session(_id(), compte, banque, compta, debut, fin, precedent, version=__version__)
     if precedent:
         for cote, cle in (("banque", "suspens_banque"), ("compta", "suspens_compta")):
             cible = banque if cote == "banque" else compta
@@ -733,7 +735,7 @@ def session_en_json(s: Session) -> dict:
         "id": s.id, "compte": asdict(s.compte), "banque": s.banque, "compta": s.compta, "debut": s.debut, "fin": s.fin,
         "precedent": s.precedent, "pointages": [asdict(pt) for pt in s.pointages], "classements": s.classements,
         "journal": s.journal, "statut": s.statut, "cree_le": s.cree_le, "valide_le": s.valide_le,
-        "valide_par": s.valide_par, "note": s.note,
+        "valide_par": s.valide_par, "note": s.note, "version": s.version,
     })
 
 
@@ -743,7 +745,7 @@ def session_depuis_json(d: dict) -> Session:
         compta=releve_depuis_json(d["compta"]), debut=lire_date(d.get("debut")), fin=lire_date(d.get("fin")),
         precedent=d.get("precedent"), classements=d.get("classements", {}), journal=d.get("journal", []),
         statut=d.get("statut", "brouillon"), cree_le=d.get("cree_le", ""), valide_le=d.get("valide_le", ""),
-        valide_par=d.get("valide_par", ""), note=d.get("note", ""),
+        valide_par=d.get("valide_par", ""), note=d.get("note", ""), version=d.get("version", ""),
     )
     s.pointages = [Pointage(**{**pt, "ecart": Decimal(str(pt.get("ecart", 0)))}) for pt in d.get("pointages", [])]
     return s

@@ -92,6 +92,11 @@ def main(argv: list[str] | None = None) -> None:
         sys.stderr = sys.stderr or flux
 
     configurer_journal()
+    if sys.platform == "win32":
+        from .systeme import desactiver_bridage_energetique
+
+        logging.getLogger("facil_rappro").info("Bridage énergétique Windows désactivé : %s",
+                                               "oui" if desactiver_bridage_energetique() else "non (API indisponible)")
 
     if _deja_lance(args.port):
         if not args.sans_fenetre:
