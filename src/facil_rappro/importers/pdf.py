@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import math
+import os
 import re
+import sys
 import time
 from collections.abc import Callable
 from functools import lru_cache
@@ -24,9 +26,11 @@ from .disposition import (
     nature_page,
     rangees,
     redresser,
+    reparer_par_solde,
 )
 
 DPI_OCR = 200
+DPI_RELECTURE = 300  # seconde lecture d'une page dont le solde courant ne suit pas
 DPI_ORIENTATION = 100  # détection seule, pour savoir si la page est couchée : 4 fois moins de pixels
 JOURNAL = logging.getLogger("facil_rappro.lecture")
 PAGES_IGNOREES = ("etatderapprochement", "impressiondespieces", "criteresdetri")
@@ -49,7 +53,25 @@ def _moteur_ocr():
         from rapidocr_onnxruntime import RapidOCR
     except ImportError as e:  # pragma: no cover - dépend de l'installation
         raise OcrIndisponible("Le module OCR (rapidocr-onnxruntime) n'est pas installé.") from e
-    return RapidOCR()
+    n = fils_ocr()
+    JOURNAL.info("Moteur OCR : %s", f"{n} fils de calcul" if n else "réglage par défaut")
+    if n is None:
+        return RapidOCR()
+    try:
+        return RapidOCR(intra_op_num_threads=n)
+    except Exception:  # version du moteur sans ce réglage : réglage par défaut
+        return RapidOCR()
+
+
+def fils_ocr(logiques: int | None = None, systeme: str = sys.platform) -> int | None:
+    """Fils de calcul du moteur OCR. Par défaut, ONNX Runtime prend tous les cœurs logiques ; sur un processeur
+    hybride (cœurs performants + efficaces), les cœurs lents retardent tous les autres. Mesuré sous Windows sur
+    un Core Ultra 7 155H (22 fils logiques), 4 pages scannées : 46 à 60 s avec tous les fils, 27 à 31 s avec 8.
+    Sous Linux, l'ordonnanceur répartit bien : brider ralentit (17,9 s → 23,8 s). None = réglage du moteur."""
+    if systeme != "win32":
+        return None
+    logiques = logiques or os.cpu_count() or 4
+    return max(1, min(8, logiques // 2))
 
 
 def _ocr_image(pix) -> list[Mot]:
@@ -128,9 +150,47 @@ def _verticaux(mots: list[Mot]) -> float:
     return sum(1 for m in longs if (m.y1 - m.y0) > 1.5 * (m.x1 - m.x0)) / len(longs)
 
 
-def _ocr(page, rotation: int, memo: dict) -> list[Mot]:
+def _ocr(page, rotation: int, memo: dict, dpi: int = DPI_OCR) -> list[Mot]:
     memo["passes"] = memo.get("passes", 0) + 1
-    return _redresse(_ocr_image_brute(_image(page, DPI_OCR, rotation)))
+    return _redresse(_ocr_image_brute(_image(page, dpi, rotation)))
+
+
+def ruptures(mots: list[Mot]) -> tuple[int, int] | None:
+    """(ruptures du solde courant, lignes) d'une page lue, après réparation par le solde : une rupture est une ligne
+    dont le montant ne fait toujours pas passer du solde précédent au sien. None si la page n'a pas de tableau ou pas de solde courant."""
+    rangs = rangees(mots)
+    entete = detecter_entete(rangs)
+    if entete is None:
+        return None
+    texte = "\n".join(" ".join(m.texte for m in r) for r in rangs)
+    lignes, info = extraire_lignes(rangs, entete, nature_page(texte, entete) or "banque", 0, "X")
+    if not any(ligne.solde is not None for ligne in lignes):
+        return None
+    # Ruptures que la réparation par le solde courant ne sait pas résoudre : seules celles-là justifient une relecture.
+    essai = Releve(cote=nature_page(texte, entete) or "banque", fichier="", lignes=lignes,
+                   solde_ouverture=info.get("ouverture"))
+    reparer_par_solde(essai)
+    # Un montant corrigé et confirmé par la ligne suivante est sûr ; un solde écrasé ou une ligne incertaine ne
+    # l'est pas : c'est là que le scan a été mal lu sans que les soldes permettent de trancher.
+    # Un solde écrasé que la ligne suivante confirme (elle repart du solde recalculé sans alerte) est sûr aussi.
+    douteuse = [any(a.startswith(("solde corrigé", "ligne incertaine")) for a in x.alertes) for x in lignes]
+    n = sum(1 for i, d in enumerate(douteuse)
+            if d and (i + 1 == len(lignes) or lignes[i + 1].alertes or lignes[i + 1].solde is None))
+    return n, len(lignes)
+
+
+def relire_si_incoherente(page, mots: list[Mot], memo: dict) -> tuple[list[Mot], str]:
+    """Page scannée dont le solde courant ne suit pas : relue une fois en plus haute résolution, et l'on garde
+    la lecture qui a le moins de ruptures (à égalité, le plus de lignes). Coûte une passe OCR, et seulement
+    sur une page fautive."""
+    q = ruptures(mots)
+    if not q or q[0] == 0:
+        return mots, ""
+    autre = _ocr(page, memo.get("rotation_page", 0), memo, DPI_RELECTURE)
+    q2 = ruptures(autre)
+    if q2 and (q2[0], -q2[1]) < (q[0], -q[1]):
+        return autre, f"relue à {DPI_RELECTURE} dpi : {q[0]} rupture(s) du solde → {q2[0]}"
+    return mots, f"relue à {DPI_RELECTURE} dpi sans amélioration ({q[0]} rupture(s) du solde)"
 
 
 def _quarts_de_tour(page, memo: dict) -> list[Mot] | None:
@@ -221,15 +281,25 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
     courant: Releve | None = None
     entete_prec: EnTete | None = None
     memo: dict = {}
+    notes: list[str] = []
+    rotations: dict[str, int] = {}
     debut_doc = time.perf_counter()
     for num, page in enumerate(doc, start=1):
         if progression:
             progression(num, len(doc))
         t0 = time.perf_counter()
         mots, methode = mots_page(page, ocr, memo)
+        relecture = ""
+        if methode == "pdf-ocr" and mots:
+            mots, relecture = relire_si_incoherente(page, mots, memo)
+        rotations[str(num)] = memo.get("rotation_page", 0)
         JOURNAL.info("%s p.%d/%d : %s, %d mots, rotation %d°, %d passe(s) OCR, %.1f s", nom, num, len(doc), methode,
                      len(mots), memo.get("rotation_page", 0), memo.get("passes", 0), time.perf_counter() - t0)
+        if relecture:
+            JOURNAL.info("%s p.%d : %s", nom, num, relecture)
+            notes.append(f"p.{num} {relecture}")
         if not mots:
+            notes.append(f"p.{num} vide (aucun texte)")
             continue
         rangs = rangees(mots)
         texte = "\n".join(" ".join(m.texte for m in r) for r in rangs)
@@ -237,6 +307,7 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
         if page_ignoree(texte):
             JOURNAL.info("%s p.%d : ignorée — état déjà établi, impression de pièce ou critères d'édition%s",
                          nom, num, f" (« {debut_txt} »)" if J.detaille() else "")
+            notes.append(f"p.{num} ignorée : état déjà établi, impression de pièce ou critères d'édition")
             continue  # état de rapprochement déjà établi, impression de pièce : pas des sources
         entete = detecter_entete(rangs)
         nature = nature_page(texte, entete)
@@ -255,6 +326,7 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
             else:
                 JOURNAL.info("%s p.%d : ignorée — aucun en-tête de tableau reconnu%s", nom, num,
                              f" (« {debut_txt} »)" if J.detaille() else "")
+                notes.append(f"p.{num} ignorée : aucun tableau d'opérations reconnu")
                 continue
         cote: Cote = nature or indice or "banque"
         if courant is None or courant.cote != cote:
@@ -282,6 +354,12 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
             if "credit" in tot:
                 courant.total_credit_annonce = tot["credit"]
         entete_prec = entete
+        nature_txt = "relevé bancaire" if cote == "banque" else "extrait comptable"
+        if not lignes:
+            notes.append(f"p.{num} : tableau de {nature_txt} reconnu, mais aucune opération lue")
+        for brut in info.get("non_lues", []):
+            courant.alertes.append(f"p.{num} : rangée chiffrée non interprétée, à vérifier : « {brut[:90]} »")
+            JOURNAL.warning("%s p.%d : rangée chiffrée non interprétée — « %s »", nom, num, J.texte(brut[:90]))
         JOURNAL.info("%s p.%d : %s%s — colonnes %s — %d ligne(s)%s%s%s", nom, num,
                      "relevé bancaire" if cote == "banque" else "extrait comptable", suite,
                      ", ".join(entete.colonnes), len(lignes),
@@ -291,6 +369,8 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
                                                                   for t in info["totaux"]) if J.detaille() else ""))
                      if info.get("totaux") else "")
     out = [r for r in releves if r.lignes]
+    for r in out:
+        r.notes, r.rotations = list(notes), dict(rotations)
     JOURNAL.info("%s : %d page(s) lue(s) en %.1f s — %s", nom, len(doc), time.perf_counter() - debut_doc,
                  ", ".join(f"{r.cote} {len(r.lignes)} lignes" for r in out) or "aucun tableau reconnu")
     return out

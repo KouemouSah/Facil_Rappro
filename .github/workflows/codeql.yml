@@ -1,9 +1,10 @@
 name: CodeQL
+# Analyse de sécurité : à chaque version (PR vers main, push sur main) et chaque semaine, pas à chaque PR.
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
-    branches: [main, develop]
+    branches: [main]
   schedule:
     - cron: "17 4 * * 1"
 permissions:

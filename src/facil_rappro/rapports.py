@@ -299,12 +299,12 @@ def excel(vue: dict, entreprise: dict, chemin: Path) -> Path:
         for k in range(n):
             b = idx.get(pt["banque"][k]) if k < len(pt["banque"]) else None
             c = idx.get(pt["compta"][k]) if k < len(pt["compta"]) else None
-            rangs.append([pt["mode"] if k == 0 else "",
+            rangs.append([pt.get("code", "") if k == 0 else "", pt["mode"] if k == 0 else "",
                           _d(b["date"]) if b else None, b["libelle"] if b else "", _n(b["flux"]) if b else None,
                           _d(c["date"]) if c else None, c["libelle"] if c else "", c.get("piece", "") if c else "",
                           _n(c["flux"]) if c else None])
-    tableau(ws, ligne, ["Mode", "Date banque", "Libellé banque", "Montant banque", "Date compta", "Libellé compta",
-                        "Pièce", "Montant compta"], rangs, {3, 7}, [12, 12, 36, 16, 12, 36, 18, 16])
+    tableau(ws, ligne, ["Lettrage", "Mode", "Date banque", "Libellé banque", "Montant banque", "Date compta",
+                        "Libellé compta", "Pièce", "Montant compta"], rangs, {4, 8}, [10, 12, 12, 36, 16, 12, 36, 18, 16])
 
     # 4. Non pointées
     ws = wb.create_sheet("Non pointées")
@@ -532,18 +532,19 @@ def pdf(vue: dict, entreprise: dict, chemin: Path, logo_editeur: Path | None = N
 
     idx = lignes_index(vue)
     elements.append(Paragraph("Annexe 2 — Correspondances établies", h2))
-    data = [["Date banque", "Libellé banque", "Date compta", "Libellé / pièce compta", "Montant", "Mode"]]
+    data = [["Lettr.", "Date banque", "Libellé banque", "Date compta", "Libellé / pièce compta", "Montant", "Mode"]]
     for pt in s["pointages"]:
         n = max(len(pt["banque"]), len(pt["compta"]))
         for k in range(n):
             b = idx.get(pt["banque"][k]) if k < len(pt["banque"]) else None
             c = idx.get(pt["compta"][k]) if k < len(pt["compta"]) else None
-            data.append([fmt_date(_d(b["date"])) if b else "", Paragraph(b["libelle"] if b else "", cell),
+            data.append([pt.get("code", "") if k == 0 else "",
+                         fmt_date(_d(b["date"])) if b else "", Paragraph(b["libelle"] if b else "", cell),
                          fmt_date(_d(c["date"])) if c else "",
                          Paragraph((c["libelle"] + (f" · {c['piece']}" if c.get("piece") else "")) if c else "", cell),
                          f(abs(Decimal(str((b or c)["flux"])))), Paragraph(pt["mode"], cell) if k == 0 else ""])
-    elements.append(table(data, [18 * mm, 49 * mm, 18 * mm, 49 * mm, 24 * mm, 22 * mm],
-                          styles_sup=[("ALIGN", (4, 0), (4, -1), "RIGHT")]))
+    elements.append(table(data, [11 * mm, 17 * mm, 45 * mm, 17 * mm, 45 * mm, 24 * mm, 21 * mm],
+                          styles_sup=[("ALIGN", (5, 0), (5, -1), "RIGHT")]))
 
     elements += _pages_presentation_banque(vue, entreprise, f, corps, petit, h1, h2, cell, table, couleur, mm,
                                            NextPageTemplate, PageBreak, Paragraph, Spacer, Table, devise)
