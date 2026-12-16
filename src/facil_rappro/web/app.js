@@ -161,7 +161,10 @@ async function reessayer() {
 /* ── Navigation ──────────────────────────────────────────────────────────── */
 async function route() {
   fermerModale(); // une modale ne survit pas à un changement de vue
-  const [vue, id] = (location.hash.slice(1) || "accueil").split("/");
+  const [vue, brut] = (location.hash.slice(1) || "accueil").split("/");
+  // L'identifiant vient de l'adresse : même règle que le serveur, puis encodé avant d'entrer dans une URL d'API.
+  const id = brut && /^[0-9a-z]{4,32}$/.test(brut) ? encodeURIComponent(brut) : "";
+  if (brut && !id) { location.hash = "#accueil"; return; }
   $$(".nav-lien").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
   clearInterval(S.sondage);
   try {
