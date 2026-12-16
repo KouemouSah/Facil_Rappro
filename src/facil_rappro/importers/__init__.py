@@ -7,6 +7,7 @@ import logging
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import journal as J
 from ..modeles import Cote, Releve
 from .disposition import reparer_par_solde
 
@@ -74,7 +75,8 @@ def lire_fichier(chemin: str | Path, indice: Cote | None = None,
 
 
 def journaliser_document(nom: str, r: Releve) -> None:
-    """Bilan d'un document lu : ce qui servira au rapprochement, et où la lecture est douteuse."""
+    """Bilan d'un document lu : ce qui servira au rapprochement, et où la lecture est douteuse.
+    Montants seulement en diagnostic détaillé (voir journal.py)."""
     debits = sum(ligne.debit for ligne in r.lignes)
     credits = sum(ligne.credit for ligne in r.lignes)
     flux = sum(ligne.flux for ligne in r.lignes)
@@ -83,21 +85,24 @@ def journaliser_document(nom: str, r: Releve) -> None:
     elif abs(r.solde_ouverture + flux - r.solde_cloture) <= 0.01:
         coherence = "conforme"
     else:
-        coherence = f"ÉCART de {r.solde_ouverture + flux - r.solde_cloture} (ligne manquante ou mal lue)"
+        coherence = f"ÉCART{J.montant(r.solde_ouverture + flux - r.solde_cloture)} (ligne manquante ou mal lue)"
     annonces = ""
     if r.total_debit_annonce is not None or r.total_credit_annonce is not None:
         ok = (r.total_debit_annonce in (None, debits)) and (r.total_credit_annonce in (None, credits))
-        annonces = (f" ; totaux imprimés {r.total_debit_annonce} / {r.total_credit_annonce} : "
-                    f"{'conformes' if ok else 'DIFFÉRENTS'}")
-    JOURNAL.info("%s → %s %s, du %s au %s, %d lignes ; ouverture %s, clôture %s ; débits %s, crédits %s ; "
-                 "ouverture + mouvements = clôture : %s%s", nom,
-                 "relevé" if r.cote == "banque" else "extrait comptable", r.numero_compte or "(compte non lu)",
-                 r.debut, r.fin, len(r.lignes), r.solde_ouverture, r.solde_cloture, debits, credits, coherence,
-                 annonces)
+        annonces = (f" ; totaux imprimés{J.montant(r.total_debit_annonce)}{' /' if J.detaille() else ''}"
+                    f"{J.montant(r.total_credit_annonce)} : {'conformes' if ok else 'DIFFÉRENTS'}")
+    lu = lambda v: f"lu{J.montant(v)}" if v is not None else "INTROUVABLE"  # noqa: E731
     douteuses = [ligne for ligne in r.lignes if ligne.alertes]
+    JOURNAL.info("%s → %s %s, du %s au %s, %d lignes (%d corrigée(s) ou incertaine(s)) ; solde d'ouverture %s, "
+                 "de clôture %s%s ; ouverture + mouvements = clôture : %s%s", nom,
+                 "relevé" if r.cote == "banque" else "extrait comptable", J.compte(r.numero_compte),
+                 r.debut, r.fin, len(r.lignes), len(douteuses), lu(r.solde_ouverture), lu(r.solde_cloture),
+                 f" ; débits{J.montant(debits)}, crédits{J.montant(credits)}" if J.detaille() else "",
+                 coherence, annonces)
     for ligne in douteuses[:30]:
-        JOURNAL.info("%s → ligne %s du %s (p.%s) : %s", nom, ligne.id, ligne.date, ligne.page, "; ".join(ligne.alertes))
+        JOURNAL.info("%s → ligne %s du %s (p.%s) : %s", nom, ligne.id, ligne.date, ligne.page,
+                     J.texte("; ".join(ligne.alertes)))
     if len(douteuses) > 30:
         JOURNAL.info("%s → … et %d autre(s) ligne(s) corrigée(s) ou incertaine(s)", nom, len(douteuses) - 30)
     for alerte in r.alertes:
-        JOURNAL.warning("%s → %s", nom, alerte)
+        JOURNAL.warning("%s → %s", nom, J.texte(alerte))

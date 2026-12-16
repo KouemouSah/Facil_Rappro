@@ -12,6 +12,7 @@ from statistics import median
 
 from rapidfuzz import fuzz
 
+from .. import journal as J
 from ..modeles import Cote, Releve
 from ..texte import compact
 from .disposition import (
@@ -218,8 +219,8 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
         texte = "\n".join(" ".join(m.texte for m in r) for r in rangs)
         debut_txt = " ".join(m.texte for m in rangs[0])[:60] if rangs else ""
         if page_ignoree(texte):
-            JOURNAL.info("%s p.%d : ignorée — état déjà établi, impression de pièce ou critères d'édition (« %s »)",
-                         nom, num, debut_txt)
+            JOURNAL.info("%s p.%d : ignorée — état déjà établi, impression de pièce ou critères d'édition%s",
+                         nom, num, f" (« {debut_txt} »)" if J.detaille() else "")
             continue  # état de rapprochement déjà établi, impression de pièce : pas des sources
         entete = detecter_entete(rangs)
         nature = nature_page(texte, entete)
@@ -236,7 +237,8 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
                 suite = " (sans en-tête : colonnes de la page précédente, lecture depuis " + (
                     "le report de solde)" if report else "le haut de la page)")
             else:
-                JOURNAL.info("%s p.%d : ignorée — aucun en-tête de tableau reconnu (« %s »)", nom, num, debut_txt)
+                JOURNAL.info("%s p.%d : ignorée — aucun en-tête de tableau reconnu%s", nom, num,
+                             f" (« {debut_txt} »)" if J.detaille() else "")
                 continue
         cote: Cote = nature or indice or "banque"
         if courant is None or courant.cote != cote:
@@ -267,9 +269,10 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
         JOURNAL.info("%s p.%d : %s%s — colonnes %s — %d ligne(s)%s%s%s", nom, num,
                      "relevé bancaire" if cote == "banque" else "extrait comptable", suite,
                      ", ".join(entete.colonnes), len(lignes),
-                     f", solde d'ouverture lu {info['ouverture']}" if "ouverture" in info else "",
-                     f", solde de clôture lu {info['cloture']}" if "cloture" in info else "",
-                     ", totaux imprimés " + " ; ".join(", ".join(f"{k} {v}" for k, v in t.items()) for t in info["totaux"])
+                     f", solde d'ouverture lu{J.montant(info['ouverture'])}" if "ouverture" in info else "",
+                     f", solde de clôture lu{J.montant(info['cloture'])}" if "cloture" in info else "",
+                     (", totaux imprimés lus" + (" : " + " ; ".join(", ".join(f"{k} {v}" for k, v in t.items())
+                                                                  for t in info["totaux"]) if J.detaille() else ""))
                      if info.get("totaux") else "")
     out = [r for r in releves if r.lignes]
     JOURNAL.info("%s : %d page(s) lue(s) en %.1f s — %s", nom, len(doc), time.perf_counter() - debut_doc,

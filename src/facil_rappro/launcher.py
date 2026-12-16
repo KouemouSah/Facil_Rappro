@@ -80,7 +80,9 @@ def main(argv: list[str] | None = None) -> None:
     args = ap.parse_args(argv)
     if sys.stdout is None or sys.stderr is None:
         # Exécutable fenêtré (sans console) : les sorties vont dans un journal local.
-        journal = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Facil_Rappro" / "facil_rappro.log"
+        from .journal import chemin_journal
+
+        journal = chemin_journal()
         journal.parent.mkdir(parents=True, exist_ok=True)
         try:
             if journal.exists() and journal.stat().st_size > TAILLE_MAX_JOURNAL:

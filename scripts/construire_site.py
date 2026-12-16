@@ -83,6 +83,7 @@ DEMO_JS = r"""/* Démonstration en ligne : API simulée, données fictives calcu
       if (u === "/api/entreprise") return Promise.resolve(D.entreprise);
       if (u === "/api/parametres") return Promise.resolve(D.parametres);
       if (u === "/api/comptes") return Promise.resolve(D.comptes);
+      if (u === "/api/journal") return Promise.resolve({ detaille: false, fichier: "C:/Users/demo/AppData/Local/Facil_Rappro/facil_rappro.log" });
       if (u === "/api/historique") return Promise.resolve(valide ? [{ ...brouillon, statut: "valide", valide_le: new Date().toISOString(), valide_par: "Visiteur", produits: {}, dossier: "" }] : []);
       if (u === "/api/mise-a-jour") return Promise.resolve({ disponible: false, message: "Démo en ligne." });
     }
