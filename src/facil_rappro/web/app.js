@@ -158,7 +158,8 @@ async function vueAccueil() {
       <div>
         <button class="btn btn-principal btn-grand" id="lancer" type="button" ${enCours || !info.fichiers.length ? "disabled" : ""}>
           ${enCours ? `<span class="chargement"></span> Analyse en cours…` : "▶ Lancer le rapprochement"}</button>
-        ${enCours ? `<div class="petit" style="margin-top:8px">${esc(t.message)}</div><div class="progression"><div style="width:${pct}%"></div></div>` : ""}
+        ${enCours ? `<div class="petit" style="margin-top:8px">${esc(t.message)}</div><div class="progression"><div style="width:${pct}%"></div></div>
+          <button class="btn btn-petit" id="annuler" type="button" style="margin-top:8px" title="Arrête l'analyse à la fin de la page en cours">✕ Annuler l'analyse</button>` : ""}
         ${t.erreur ? `<div class="petit" style="margin-top:8px;color:#FECDCA">Erreur : ${esc(t.erreur)}</div>` : ""}
       </div>
     </div>
@@ -178,10 +179,20 @@ async function vueAccueil() {
     <p class="muet petit mt">Espace de travail : <a href="#" data-ouvrir="${esc(info.racine)}">${esc(info.racine)}</a></p>`;
 
   $("#lancer").addEventListener("click", lancerAnalyse);
+  $("#annuler")?.addEventListener("click", annulerAnalyse);
   $$("[data-ouvrir]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); ouvrirChemin(b.dataset.ouvrir); }));
   $$("[data-retirer]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("Retirer ce fichier du dossier à traiter ?")) return;
-    await action(() => api("DELETE", "/api/fichiers?chemin=" + encodeURIComponent(b.dataset.retirer)), "Fichier retiré");
+    const question = enCours
+      ? "Une analyse est en cours : elle sera arrêtée (à la fin de la page lue) pour retirer ce fichier. Continuer ?"
+      : "Retirer ce fichier du dossier à traiter ?";
+    if (!confirm(question)) return;
+    b.disabled = true;
+    if (enCours) toast("Arrêt de l'analyse en cours…");
+    try {
+      await action(() => api("DELETE", "/api/fichiers?chemin=" + encodeURIComponent(b.dataset.retirer)), "Fichier retiré");
+    } catch (_) { /* message déjà affiché ; l'écran est rafraîchi */ }
+    clearInterval(S.sondage);
+    S.autoLance = false; // les fichiers restants (ou un nouveau dépôt) sont relus automatiquement
     vueAccueil();
   }));
   $$("[data-suppr]").forEach((b) => b.addEventListener("click", async () => {
@@ -226,6 +237,14 @@ async function lancerAnalyse() {
   vueAccueil();
 }
 
+async function annulerAnalyse() {
+  const b = $("#annuler");
+  if (b) { b.disabled = true; b.textContent = "Annulation…"; }
+  S.autoLance = true; // annulation volontaire : pas de relance automatique, l'utilisateur relance quand il veut
+  try { await action(() => api("POST", "/api/analyser/annuler"), "Annulation demandée : arrêt à la fin de la page en cours"); }
+  catch (_) { /* message déjà affiché */ }
+}
+
 async function suivreTache() {
   const t = await api("GET", "/api/tache");
   if (t.en_cours) {
@@ -236,6 +255,7 @@ async function suivreTache() {
     return;
   }
   clearInterval(S.sondage);
+  if (t.annulee) { toast("Analyse annulée. Retirez ou ajoutez des fichiers, puis relancez."); vueAccueil(); return; }
   if (t.erreur) toast("Analyse : " + t.erreur, "erreur");
   const r = t.resultat || {};
   (r.erreurs || []).forEach((e) => toast(`${e.fichier} : ${e.erreur}`, "erreur"));

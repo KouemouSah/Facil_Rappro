@@ -57,6 +57,10 @@ def racine_par_defaut() -> Path:
     return Path(env) if env else dossier_documents() / "Facil_Rappro"
 
 
+class AnalyseAnnulee(Exception):
+    """Levée par le suivi de progression quand l'utilisateur annule : l'analyse s'arrête entre deux pages."""
+
+
 @dataclass
 class Fichier:
     chemin: str
@@ -103,6 +107,9 @@ class Espace:
         res = []
         liste = self.fichiers_a_traiter()
         for i, (f, cote) in enumerate(liste):
+            if not f.exists():  # retiré pendant l'analyse
+                JOURNAL.info("%s : retiré pendant l'analyse, ignoré", f.name)
+                continue
             h = empreinte(f)
             fichier = Fichier(str(f), f.name, cote, f.stat().st_size, h)
             releves = self.stockage.cache_lire(h)
@@ -117,6 +124,9 @@ class Espace:
                         f"Lecture de {nom} — page {n}/{t}", i, len(liste))) if progression else None)
                     self.stockage.cache_ecrire(h, f.name, releves)
                     JOURNAL.info("%s : lu en %.1f s", f.name, time.perf_counter() - t0)
+                except AnalyseAnnulee:
+                    JOURNAL.info("%s : lecture interrompue après %.1f s (annulation)", f.name, time.perf_counter() - t0)
+                    raise
                 except Exception as e:  # un fichier illisible ne bloque pas les autres
                     JOURNAL.exception("%s : illisible après %.1f s", f.name, time.perf_counter() - t0)
                     fichier.erreur = str(e)
