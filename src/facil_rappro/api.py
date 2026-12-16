@@ -22,13 +22,16 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import EDITEUR, PRODUIT_COMPLET, __version__, mises_a_jour, rapports, systeme
+from . import journal as J
 from .espace import AnalyseAnnulee, Espace
 from .modeles import en_json
 from .moteur import (
     REGLES_DEFAUT,
     Compte,
     Regle,
+    controles,
     depointer,
+    etat,
     nouvelle_session,
     pointer_manuellement,
     reclasser,
@@ -71,6 +74,7 @@ class Tache:
 def creer_app(espace: Espace | None = None) -> FastAPI:
     esp = espace or Espace()
     app = FastAPI(title=PRODUIT_COMPLET, version=__version__, docs_url="/api/docs", redoc_url=None)
+    J.regler(bool(esp.stockage.lire("journal_detaille", False)))
     tache = Tache()
     verrou = threading.Lock()
     annulation = threading.Event()  # demandée par l'utilisateur, honorée entre deux pages
@@ -154,6 +158,43 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             "tache": tache.__dict__,
         }
 
+    def journaliser_rapprochement(s, p, b, c, precedent) -> None:
+        """Bilan d'un rapprochement automatique : où il réussit, où il échoue, et pourquoi.
+        Montants seulement en diagnostic détaillé (voir journal.py)."""
+        from collections import Counter
+
+        e = etat(s, p)
+        modes = Counter(pt.mode for pt in s.pointages)
+        JOURNAL.info("Rapprochement %s : relevé %s (%s) ↔ extrait %s (%s) ; rapprochement précédent : %s",
+                     s.id, J.compte(b.numero_compte), Path(b.fichier).name, J.compte(c.numero_compte),
+                     Path(c.fichier).name, "validé (suspens détaillés)" if precedent and "suspens_compta" in precedent
+                     else "soldes saisis" if precedent else "aucun")
+        JOURNAL.info("Rapprochement %s : %d correspondance(s) %s ; non rapprochées : %d banque, %d comptabilité",
+                     s.id, len(s.pointages), dict(modes), e["nb_non_pointees_banque"], e["nb_non_pointees_compta"])
+        statut = {"equilibre": "équilibré", "arrondi": "équilibré à l'arrondi près", "ecart": "ÉCART À JUSTIFIER"}
+        ouverture = e["ecart_ouverture"]
+        JOURNAL.info("Rapprochement %s : %s%s ; écart d'ouverture %s%s", s.id, statut.get(e["statut"], e["statut"]),
+                     (f" — solde comptable {e['compta']['solde']} → rapproché {e['compta']['solde_rapproche']}, "
+                      f"solde banque {e['banque']['solde']} → rapproché {e['banque']['solde_rapproche']}, "
+                      f"écart {e['ecart']}") if J.detaille() else "",
+                     "inconnu" if ouverture is None else "nul" if not ouverture else "présent", J.montant(ouverture or ""))
+        cats = Counter(a["categorie"] for a in e["compta"]["ajustements"] + e["compta"]["a_justifier"])
+        if cats:
+            JOURNAL.info("Rapprochement %s : opérations bancaires à traiter par catégorie %s ; suspens comptables : %d",
+                         s.id, dict(cats), len(e["banque"]["ajustements"]))
+        if J.detaille():
+            for a in e["compta"]["ajustements"] + e["compta"]["a_justifier"]:
+                if a.get("compte") in ("4711", ""):
+                    JOURNAL.info("Rapprochement %s : à identifier côté banque — %s %s %s (%s)", s.id, a["date"],
+                                 a["libelle"], a["flux"], a["categorie"])
+            for a in e["banque"]["ajustements"]:
+                JOURNAL.info("Rapprochement %s : suspens comptable — %s %s %s", s.id, a["date"], a["libelle"], a["flux"])
+        for k in controles(s, p):
+            if k["statut"] in ("erreur", "alerte"):
+                (JOURNAL.warning if k["statut"] == "erreur" else JOURNAL.info)(
+                    "Rapprochement %s : contrôle %s %s (%s) — %s", s.id, k["code"], k["statut"].upper(), k["titre"],
+                    J.texte(k["message"]))
+
     # ── Analyse automatique ──
     def analyser_fond():
         t0 = time.perf_counter()
@@ -173,10 +214,25 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             tache.message = "Rapprochement…"
             paires = esp.apparier(fichiers)
             p = esp.stockage.parametres()
-            existants = {
-                (x["banque"]["empreinte"], x["compta"]["empreinte"], (x["banque"]["pages"] or [None])[0]): x["id"]
-                for x in (esp.stockage.session(b["id"]) for b in esp.stockage.sessions("brouillon")) if x
-            }
+            existants = {}
+            conserves = []
+            for x in (esp.stockage.session(b["id"]) for b in esp.stockage.sessions("brouillon")):
+                if not x:
+                    continue
+                cle = (x["banque"]["empreinte"], x["compta"]["empreinte"], (x["banque"]["pages"] or [None])[0])
+                if x.get("version") != __version__:
+                    manuel = [j for j in x.get("journal", []) if j.get("action") != "rapprochement automatique"]
+                    if not manuel:
+                        # Brouillon d'une version précédente, jamais retouché : il est refait avec la lecture actuelle.
+                        esp.stockage.supprimer_session(x["id"])
+                        JOURNAL.info("Brouillon %s (version %s, non modifié) recréé avec la version %s", x["id"],
+                                     x.get("version") or "antérieure à 1.2.2", __version__)
+                        continue
+                    conserves.append(x["id"])
+                    JOURNAL.warning("Brouillon %s (version %s) conservé : %d action(s) manuelle(s). Abandonnez-le "
+                                    "pour le refaire avec la version %s.", x["id"], x.get("version") or "antérieure",
+                                    len(manuel), __version__)
+                existants[cle] = x["id"]
             crees = []
             for b, c in paires:
                 cle = (b.empreinte, c.empreinte, (b.pages or [None])[0])
@@ -191,12 +247,14 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
                         devise=b.devise or c.devise or "XAF"))
                 precedent = esp.stockage.precedent(compte.id, b.debut.isoformat() if b.debut else None)
                 s = nouvelle_session(compte, b, c, p, precedent)
+                journaliser_rapprochement(s, p, b, c, precedent)
                 sauver(s)
                 crees.append(s.id)
             orphelins = [{"fichier": Path(r.fichier).name, "cote": r.cote} for f in fichiers for r in f.releves
                          if not any(r is b or r is c for b, c in paires)]
             erreurs = [{"fichier": f.nom, "erreur": f.erreur} for f in fichiers if f.erreur]
-            tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs}
+            tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs,
+                              "brouillons_anciens": conserves}
             tache.message = f"{len(crees)} rapprochement(s) prêt(s)"
             JOURNAL.info("Analyse terminée en %.1f s : lecture %.1f s, rapprochement %.2f s, %d rapprochement(s)",
                          time.perf_counter() - t0, t1 - t0, time.perf_counter() - t1, len(crees))
@@ -501,6 +559,17 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             p.regles = [Regle(**r) for r in corps["regles"]] if corps["regles"] else list(REGLES_DEFAUT)
         esp.stockage.ecrire_parametres(p)
         return lire_parametres()
+
+    @app.get("/api/journal")
+    def lire_journal():
+        return {"detaille": J.detaille(), "fichier": str(J.chemin_journal())}
+
+    @app.put("/api/journal")
+    def ecrire_journal(corps: dict = Body(...)):
+        actif = bool(corps.get("detaille"))
+        esp.stockage.ecrire("journal_detaille", actif)
+        J.regler(actif)
+        return lire_journal()
 
     @app.get("/api/comptes")
     def comptes():

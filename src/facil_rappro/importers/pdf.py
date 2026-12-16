@@ -12,6 +12,7 @@ from statistics import median
 
 from rapidfuzz import fuzz
 
+from .. import journal as J
 from ..modeles import Cote, Releve
 from ..texte import compact
 from .disposition import (
@@ -216,10 +217,14 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
             continue
         rangs = rangees(mots)
         texte = "\n".join(" ".join(m.texte for m in r) for r in rangs)
+        debut_txt = " ".join(m.texte for m in rangs[0])[:60] if rangs else ""
         if page_ignoree(texte):
+            JOURNAL.info("%s p.%d : ignorée — état déjà établi, impression de pièce ou critères d'édition%s",
+                         nom, num, f" (« {debut_txt} »)" if J.detaille() else "")
             continue  # état de rapprochement déjà établi, impression de pièce : pas des sources
         entete = detecter_entete(rangs)
         nature = nature_page(texte, entete)
+        suite = ""
         if entete is None:
             # Page de garde, critères d'édition, ou suite sans en-tête répété.
             if courant is not None and entete_prec is not None and nature in (None, courant.cote):
@@ -229,7 +234,11 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
                     " ".join(m.texte for m in r)))), None)
                 y_depart = (min(m.y0 for m in report) - 1) if report else float("-inf")
                 entete = EnTete(y=y_depart, colonnes=dict(entete_prec.colonnes))
+                suite = " (sans en-tête : colonnes de la page précédente, lecture depuis " + (
+                    "le report de solde)" if report else "le haut de la page)")
             else:
+                JOURNAL.info("%s p.%d : ignorée — aucun en-tête de tableau reconnu%s", nom, num,
+                             f" (« {debut_txt} »)" if J.detaille() else "")
                 continue
         cote: Cote = nature or indice or "banque"
         if courant is None or courant.cote != cote:
@@ -257,6 +266,14 @@ def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
             if "credit" in tot:
                 courant.total_credit_annonce = tot["credit"]
         entete_prec = entete
+        JOURNAL.info("%s p.%d : %s%s — colonnes %s — %d ligne(s)%s%s%s", nom, num,
+                     "relevé bancaire" if cote == "banque" else "extrait comptable", suite,
+                     ", ".join(entete.colonnes), len(lignes),
+                     f", solde d'ouverture lu{J.montant(info['ouverture'])}" if "ouverture" in info else "",
+                     f", solde de clôture lu{J.montant(info['cloture'])}" if "cloture" in info else "",
+                     (", totaux imprimés lus" + (" : " + " ; ".join(", ".join(f"{k} {v}" for k, v in t.items())
+                                                                  for t in info["totaux"]) if J.detaille() else ""))
+                     if info.get("totaux") else "")
     out = [r for r in releves if r.lignes]
     JOURNAL.info("%s : %d page(s) lue(s) en %.1f s — %s", nom, len(doc), time.perf_counter() - debut_doc,
                  ", ".join(f"{r.cote} {len(r.lignes)} lignes" for r in out) or "aucun tableau reconnu")

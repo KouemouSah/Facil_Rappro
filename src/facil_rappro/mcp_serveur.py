@@ -133,6 +133,9 @@ Règles impératives :
 
 
 def main() -> None:  # pragma: no cover - point d'entrée MCP
+    from .systeme import desactiver_bridage_energetique
+
+    desactiver_bridage_energetique()  # serveur sans fenêtre : sinon bridé par Windows pendant l'OCR
     try:  # SDK MCP 2.x
         from mcp.server.mcpserver import MCPServer as Serveur
     except ImportError:  # SDK MCP 1.x

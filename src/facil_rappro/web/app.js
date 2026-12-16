@@ -259,6 +259,7 @@ async function suivreTache() {
   if (t.erreur) toast("Analyse : " + t.erreur, "erreur");
   const r = t.resultat || {};
   (r.erreurs || []).forEach((e) => toast(`${e.fichier} : ${e.erreur}`, "erreur"));
+  if ((r.brouillons_anciens || []).length) toast(`${r.brouillons_anciens.length} rapprochement(s) en cours, créé(s) par une version précédente et déjà modifié(s), ont été conservés. Abandonnez-les (✕) pour les refaire avec la version actuelle.`, "erreur");
   (r.orphelins || []).forEach((o) => toast(`${o.fichier} : ${o.cote === "banque" ? "relevé sans extrait comptable correspondant" : "extrait comptable sans relevé correspondant"}`));
   const nouvelles = (r.sessions || []).filter((id) => !(S.avantAnalyse || new Set()).has(id));
   if ((r.sessions || []).length === 1) { location.hash = "#rapprochement/" + r.sessions[0]; return; }
@@ -589,7 +590,8 @@ async function vueHistorique() {
 
 /* ── Paramètres ──────────────────────────────────────────────────────────── */
 async function vueParametres() {
-  const [ent, par, comptes] = await Promise.all([api("GET", "/api/entreprise"), api("GET", "/api/parametres"), api("GET", "/api/comptes")]);
+  const [ent, par, comptes, jrn] = await Promise.all([api("GET", "/api/entreprise"), api("GET", "/api/parametres"), api("GET", "/api/comptes"),
+    api("GET", "/api/journal")]);
   const ch = (id, lib, val, type = "text", extra = "") => `<div class="champ"><label for="${id}">${lib}</label><input id="${id}" type="${type}" value="${esc(val ?? "")}" ${extra}></div>`;
   $("#vue").innerHTML = `<h1>Paramètres</h1>
     <section class="carte mt"><h2>Identité de l'entreprise</h2><p class="muet">Ces informations figurent en tête de tous les rapports.</p>
@@ -622,6 +624,10 @@ async function vueParametres() {
       ${ch("t-comb", "Lignes max. par combinaison", par.taille_max_combinaison, "number", 'min="1" max="6"')}
       ${ch("t-anc", "Suspens ancien après (jours)", par.jours_suspens_ancien, "number", 'min="1"')}
       <div><button class="btn btn-principal" type="submit">Enregistrer</button></div></form></section>
+    <section class="carte mt"><h2>Journal de diagnostic</h2>
+      <p class="muet petit">Le journal décrit chaque analyse : pages lues ou ignorées et pourquoi, colonnes reconnues, lignes extraites, cohérence des soldes, correspondances, contrôles. Par défaut, il ne contient <b>aucun montant</b> et peut être transmis à l'éditeur.</p>
+      <label class="ligne"><input type="checkbox" id="jrn-detaille" ${jrn.detaille ? "checked" : ""}> <span><b>Diagnostic détaillé</b> : ajouter les montants (soldes, totaux, écarts, opérations à identifier) et les numéros de compte complets. À activer le temps d'analyser un cas, puis à désactiver.</span></label>
+      <p class="muet petit">Fichier : <code>${esc(jrn.fichier)}</code></p></section>
     <section class="carte mt a-propos"><h2>À propos et mises à jour</h2>
       <div class="a-propos-corps">
         <img src="assets/logo-facil.png" alt="Facil" class="a-propos-logo"><span class="a-propos-sep" aria-hidden="true">|</span>
@@ -669,6 +675,8 @@ async function vueParametres() {
     if (!confirm("Rétablir les règles par défaut ?")) return;
     await action(() => api("PUT", "/api/parametres", { regles: [] }), "Règles par défaut rétablies"); vueParametres();
   });
+  $("#jrn-detaille").addEventListener("change", (ev) => action(() => api("PUT", "/api/journal", { detaille: ev.target.checked }),
+    ev.target.checked ? "Diagnostic détaillé activé : le journal contient désormais des montants" : "Diagnostic détaillé désactivé"));
   $("#f-tol").addEventListener("submit", (ev) => {
     ev.preventDefault();
     action(() => api("PUT", "/api/parametres", { fenetre_jours: $("#t-fen").value, tolerance_arrondi: $("#t-arr").value,

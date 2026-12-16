@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
+from .. import journal as J
 from ..modeles import Cote, Releve
 from .disposition import reparer_par_solde
 
 # .xls (Excel 97) : réenregistrer en .xlsx. MT940 : .sta/.mt940/.940 (ou .txt au contenu MT940). CAMT.053 : .xml.
+JOURNAL = logging.getLogger("facil_rappro.lecture")
+
 EXTENSIONS = {".pdf", ".csv", ".txt", ".xlsx", ".xlsm", ".ofx", ".sta", ".mt940", ".940", ".xml"}
 
 
@@ -66,4 +70,39 @@ def lire_fichier(chemin: str | Path, indice: Cote | None = None,
         dates = [ligne.date for ligne in r.lignes if ligne.date]
         if dates and r.debut is None:
             r.debut, r.fin = min(dates), max(dates)
+        journaliser_document(chemin.name, r)
     return releves
+
+
+def journaliser_document(nom: str, r: Releve) -> None:
+    """Bilan d'un document lu : ce qui servira au rapprochement, et où la lecture est douteuse.
+    Montants seulement en diagnostic détaillé (voir journal.py)."""
+    debits = sum(ligne.debit for ligne in r.lignes)
+    credits = sum(ligne.credit for ligne in r.lignes)
+    flux = sum(ligne.flux for ligne in r.lignes)
+    if r.solde_ouverture is None or r.solde_cloture is None:
+        coherence = "NON VÉRIFIABLE (solde d'ouverture ou de clôture introuvable)"
+    elif abs(r.solde_ouverture + flux - r.solde_cloture) <= 0.01:
+        coherence = "conforme"
+    else:
+        coherence = f"ÉCART{J.montant(r.solde_ouverture + flux - r.solde_cloture)} (ligne manquante ou mal lue)"
+    annonces = ""
+    if r.total_debit_annonce is not None or r.total_credit_annonce is not None:
+        ok = (r.total_debit_annonce in (None, debits)) and (r.total_credit_annonce in (None, credits))
+        annonces = (f" ; totaux imprimés{J.montant(r.total_debit_annonce)}{' /' if J.detaille() else ''}"
+                    f"{J.montant(r.total_credit_annonce)} : {'conformes' if ok else 'DIFFÉRENTS'}")
+    lu = lambda v: f"lu{J.montant(v)}" if v is not None else "INTROUVABLE"  # noqa: E731
+    douteuses = [ligne for ligne in r.lignes if ligne.alertes]
+    JOURNAL.info("%s → %s %s, du %s au %s, %d lignes (%d corrigée(s) ou incertaine(s)) ; solde d'ouverture %s, "
+                 "de clôture %s%s ; ouverture + mouvements = clôture : %s%s", nom,
+                 "relevé" if r.cote == "banque" else "extrait comptable", J.compte(r.numero_compte),
+                 r.debut, r.fin, len(r.lignes), len(douteuses), lu(r.solde_ouverture), lu(r.solde_cloture),
+                 f" ; débits{J.montant(debits)}, crédits{J.montant(credits)}" if J.detaille() else "",
+                 coherence, annonces)
+    for ligne in douteuses[:30]:
+        JOURNAL.info("%s → ligne %s du %s (p.%s) : %s", nom, ligne.id, ligne.date, ligne.page,
+                     J.texte("; ".join(ligne.alertes)))
+    if len(douteuses) > 30:
+        JOURNAL.info("%s → … et %d autre(s) ligne(s) corrigée(s) ou incertaine(s)", nom, len(douteuses) - 30)
+    for alerte in r.alertes:
+        JOURNAL.warning("%s → %s", nom, J.texte(alerte))
