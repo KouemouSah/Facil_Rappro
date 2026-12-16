@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import logging
 import math
 import re
+import time
 from collections.abc import Callable
 from functools import lru_cache
 from statistics import median
+
+from rapidfuzz import fuzz
 
 from ..modeles import Cote, Releve
 from ..texte import compact
@@ -22,7 +26,16 @@ from .disposition import (
 )
 
 DPI_OCR = 200
+DPI_ORIENTATION = 100  # détection seule, pour savoir si la page est couchée : 4 fois moins de pixels
+JOURNAL = logging.getLogger("facil_rappro.lecture")
 PAGES_IGNOREES = ("etatderapprochement", "impressiondespieces", "criteresdetri")
+
+
+def page_ignoree(texte: str) -> bool:
+    """État déjà établi, impression de pièce, critères d'édition : pas des sources. Tolère les confusions d'OCR
+    (« RAPPR0CHEMENT » avec un zéro)."""
+    t = compact(texte)
+    return any(k in t or fuzz.partial_ratio(k, t) >= 90 for k in PAGES_IGNOREES)
 
 
 class OcrIndisponible(RuntimeError):
@@ -41,7 +54,10 @@ def _moteur_ocr():
 def _ocr_image(pix) -> list[Mot]:
     import numpy as np
 
-    img = np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3]
+    return _ocr_image_brute(np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3])
+
+
+def _ocr_image_brute(img) -> list[Mot]:
     res, _ = _moteur_ocr()(img)
     mots = []
     for boite, texte, conf in res or []:
@@ -53,6 +69,46 @@ def _ocr_image(pix) -> list[Mot]:
     return mots
 
 
+def _image(page, dpi: int, rotation: int = 0):
+    import numpy as np
+    import pymupdf
+
+    m = pymupdf.Matrix(dpi / 72, dpi / 72)
+    pix = page.get_pixmap(matrix=m.prerotate(rotation) if rotation else m)
+    return np.ascontiguousarray(np.frombuffer(pix.samples, dtype=np.uint8).reshape(pix.h, pix.w, pix.n)[:, :, :3])
+
+
+def _page_couchee(page) -> bool | None:
+    """Page scannée de côté ? Détection de texte seule (sans reconnaissance), à basse résolution : ~5 fois moins
+    coûteux qu'un OCR complet. None si le moteur n'expose pas sa détection (on retombe sur l'ancienne méthode)."""
+    moteur = _moteur_ocr()
+    detecteur = getattr(moteur, "text_det", None) or getattr(moteur, "text_detector", None)
+    if detecteur is None:
+        return None
+    try:
+        boites, _ = detecteur(_image(page, DPI_ORIENTATION))
+    except Exception:  # API interne du moteur : jamais bloquant
+        return None
+    longues = []
+    for b in boites if boites is not None else []:
+        xs, ys = [p[0] for p in b], [p[1] for p in b]
+        larg, haut = max(xs) - min(xs), max(ys) - min(ys)
+        if max(larg, haut) > 30:
+            longues.append(haut > 1.5 * larg)
+    return bool(longues) and sum(longues) / len(longues) > 0.4
+
+
+def _orientation_sure(mots: list[Mot]) -> bool:
+    """L'en-tête du tableau se lit à l'endroit : colonne Date à gauche des montants."""
+    if _verticaux(mots) > 0.4:
+        return False
+    entete = detecter_entete(rangees(mots))
+    if entete is None:
+        return False
+    nums = [entete.centre(c) for c in entete.colonnes if c in ("debit", "credit", "solde", "solde_debit", "montant")]
+    return bool(nums) and entete.centre("date") < min(nums)
+
+
 def _verticaux(mots: list[Mot]) -> float:
     longs = [m for m in mots if len(m.texte) >= 4]
     if not longs:
@@ -60,28 +116,54 @@ def _verticaux(mots: list[Mot]) -> float:
     return sum(1 for m in longs if (m.y1 - m.y0) > 1.5 * (m.x1 - m.x0)) / len(longs)
 
 
-def mots_page(page, ocr: bool) -> tuple[list[Mot], str]:
-    """Mots positionnés d'une page, redressés. Retourne (mots, méthode)."""
-    import pymupdf
+def _ocr(page, rotation: int, memo: dict) -> list[Mot]:
+    memo["passes"] = memo.get("passes", 0) + 1
+    return _redresse(_ocr_image_brute(_image(page, DPI_OCR, rotation)))
 
+
+def _quarts_de_tour(page, memo: dict) -> list[Mot] | None:
+    """Page couchée : on lit d'abord dans le sens qui a réussi à la page précédente, et l'on s'arrête dès que
+    l'en-tête se lit à l'endroit. Sinon, on garde le meilleur des deux quarts de tour."""
+    prefere = memo.get("rotation") if memo.get("rotation") in (90, 270) else 90
+    candidats = []
+    for rot in (prefere, 360 - prefere):
+        essai = _ocr(page, rot, memo)
+        if _orientation_sure(essai) or page_ignoree(" ".join(m.texte for m in essai)):
+            memo["rotation"] = rot
+            return essai
+        candidats.append((_score_orientation(essai), rot, essai))
+    score, rot, mots = max(candidats, key=lambda c: c[0])
+    if score > 0:
+        memo["rotation"] = rot
+        return mots
+    return None
+
+
+def mots_page(page, ocr: bool, memo: dict | None = None) -> tuple[list[Mot], str]:
+    """Mots positionnés d'une page, redressés. Retourne (mots, méthode).
+
+    `memo` est partagé entre les pages d'un même document : sens de rotation retenu, nombre de passes OCR.
+    """
+    memo = {} if memo is None else memo
+    memo["passes"], memo["rotation_page"] = 0, 0
     natifs = [Mot(w[4], w[0], w[1], w[2], w[3]) for w in page.get_text("words")]
     if len(natifs) >= 15:
         # Page en mode paysage pivotée : PyMuPDF donne déjà les coordonnées dans le sens de lecture.
         return natifs, "pdf-texte"
     if not ocr:
         return [], "vide"
-    zoom = DPI_OCR / 72
-    mots = _redresse(_ocr_image(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))))
+    if _page_couchee(page):
+        mots = _quarts_de_tour(page, memo)
+        if mots is not None:
+            memo["rotation_page"] = memo["rotation"]
+            return mots, "pdf-ocr"
+    mots = _ocr(page, 0, memo)
     if _verticaux(mots) > 0.4:
-        # Page scannée de côté (ex. grand livre en paysage) : on essaie les deux quarts de tour et on garde
-        # celui dont l'en-tête se lit dans le bon sens (colonne Date à gauche des montants).
-        candidats = []
-        for rot in (90, 270):
-            essai = _redresse(_ocr_image(page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom).prerotate(rot))))
-            candidats.append((_score_orientation(essai), essai))
-        candidats.sort(key=lambda c: c[0], reverse=True)
-        if candidats[0][0] > 0:
-            mots = candidats[0][1]
+        # Détection préalable indisponible ou trompée : même traitement, après coup.
+        tournes = _quarts_de_tour(page, memo)
+        if tournes is not None:
+            memo["rotation_page"] = memo["rotation"]
+            mots = tournes
     return mots, "pdf-ocr"
 
 
@@ -110,19 +192,31 @@ def lire_pdf(chemin: str, indice: Cote | None = None, ocr: bool = True,
     """Un PDF peut contenir plusieurs documents (ex. relevé + grand livre) : on regroupe les pages par nature."""
     import pymupdf
 
-    doc = pymupdf.open(chemin)
+    # Le document est toujours refermé : sous Windows, un PDF resté ouvert ne peut plus être retiré ni déplacé.
+    with pymupdf.open(chemin) as doc:
+        return _lire_pages(doc, chemin, indice, ocr, progression)
+
+
+def _lire_pages(doc, chemin: str, indice: Cote | None, ocr: bool,
+                progression: Callable[[int, int], None] | None) -> list[Releve]:
+    nom = str(chemin).replace("\\", "/").rsplit("/", 1)[-1]
     releves: list[Releve] = []
     courant: Releve | None = None
     entete_prec: EnTete | None = None
+    memo: dict = {}
+    debut_doc = time.perf_counter()
     for num, page in enumerate(doc, start=1):
         if progression:
             progression(num, len(doc))
-        mots, methode = mots_page(page, ocr)
+        t0 = time.perf_counter()
+        mots, methode = mots_page(page, ocr, memo)
+        JOURNAL.info("%s p.%d/%d : %s, %d mots, rotation %d°, %d passe(s) OCR, %.1f s", nom, num, len(doc), methode,
+                     len(mots), memo.get("rotation_page", 0), memo.get("passes", 0), time.perf_counter() - t0)
         if not mots:
             continue
         rangs = rangees(mots)
         texte = "\n".join(" ".join(m.texte for m in r) for r in rangs)
-        if any(k in compact(texte) for k in PAGES_IGNOREES):
+        if page_ignoree(texte):
             continue  # état de rapprochement déjà établi, impression de pièce : pas des sources
         entete = detecter_entete(rangs)
         nature = nature_page(texte, entete)
@@ -163,4 +257,7 @@ def lire_pdf(chemin: str, indice: Cote | None = None, ocr: bool = True,
             if "credit" in tot:
                 courant.total_credit_annonce = tot["credit"]
         entete_prec = entete
-    return [r for r in releves if r.lignes]
+    out = [r for r in releves if r.lignes]
+    JOURNAL.info("%s : %d page(s) lue(s) en %.1f s — %s", nom, len(doc), time.perf_counter() - debut_doc,
+                 ", ".join(f"{r.cote} {len(r.lignes)} lignes" for r in out) or "aucun tableau reconnu")
+    return out

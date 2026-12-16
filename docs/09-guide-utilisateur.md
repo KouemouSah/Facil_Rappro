@@ -1,6 +1,6 @@
 # Guide utilisateur
 
-<span class="statut statut--valide">validé</span> · version 1.2.0 · décembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
+<span class="statut statut--valide">validé</span> · version 1.2.1 · décembre 2026 · ce guide est aussi l'**aide intégrée** à l'application (menu **Aide**)
 
 Easy Rappro fait votre rapprochement bancaire en trois actions : **déposer**, **vérifier**, **valider**. Tout se passe sur votre ordinateur : vos relevés et votre comptabilité ne sont jamais envoyés sur Internet.
 
@@ -87,6 +87,11 @@ Sous chaque fichier, l'application indique ce qu'elle a reconnu : type, n° de c
 ## 5. L'analyse automatique
 
 Dès qu'un fichier nouveau est présent, **l'analyse démarre seule**. Une barre de progression indique la page lue. Vous pouvez aussi cliquer sur **▶ Lancer le rapprochement**.
+
+**Annuler ou changer de fichier pendant l'analyse.**
+
+- **✕ Annuler l'analyse**, sous la barre de progression, arrête la lecture à la fin de la page en cours (quelques secondes pour un scan). Rien n'est enregistré pour le fichier interrompu ; l'analyse ne repart pas seule : relancez-la quand vos fichiers sont prêts.
+- **✕ à côté d'un fichier** pendant l'analyse : Easy Rappro arrête d'abord l'analyse, puis retire le fichier. Les autres fichiers non lus, et tout nouveau fichier déposé, sont ensuite analysés automatiquement. C'est la façon de **remplacer un fichier** : retirez-le, puis déposez le bon.
 
 L'application :
 
@@ -306,4 +311,5 @@ Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mise
 | La fenêtre ne s'ouvre pas | Edge absent ou bloqué | L'application s'ouvre alors dans le navigateur par défaut ; sinon ouvrez `http://127.0.0.1:8765/` |
 | L'application s'est fermée seule | Fenêtre fermée ou inactive plus de 90 s | Relancez-la ; vos brouillons sont conservés |
 | Avertissement SmartScreen à l'installation | Installateur non encore signé | Vérifiez la provenance, puis « Exécuter quand même » ; ou faites installer par votre service informatique |
-| Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il ne contient que des messages techniques ; relisez-le avant envoi. |
+| Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il ne contient que des messages techniques (noms de fichiers, nombres de lignes, durée de lecture de chaque page) ; relisez-le avant envoi. |
+| Lecture lente d'un PDF scanné | Chaque page scannée passe par l'OCR (quelques secondes par page) | Le journal indique la durée de chaque page. Préférez un relevé PDF natif, Excel, CSV ou MT940 quand la banque le propose : la lecture est alors instantanée. |

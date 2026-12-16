@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import shutil
 import socket
@@ -18,6 +19,15 @@ from pathlib import Path
 from . import __version__
 
 PORT_PREFERE = 8765
+TAILLE_MAX_JOURNAL = 5 * 1024 * 1024  # au-delà, l'ancien journal est conservé en .1 et un nouveau commence
+
+
+def configurer_journal() -> None:
+    """Journal horodaté (durées de lecture par page, par fichier, rapprochement) sur la sortie d'erreur, qui est le
+    fichier facil_rappro.log dans l'exécutable fenêtré. Aucune donnée comptable n'y est écrite : noms de fichiers,
+    nombres de lignes et durées seulement."""
+    logging.basicConfig(level=logging.INFO, stream=sys.stderr, force=True,
+                        format="%(asctime)s %(levelname)s %(name)s — %(message)s", datefmt="%Y-%m-%d %H:%M:%S")
 INACTIVITE_MAX = 90  # secondes sans signe de vie de l'interface avant arrêt
 
 
@@ -72,9 +82,16 @@ def main(argv: list[str] | None = None) -> None:
         # Exécutable fenêtré (sans console) : les sorties vont dans un journal local.
         journal = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Facil_Rappro" / "facil_rappro.log"
         journal.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if journal.exists() and journal.stat().st_size > TAILLE_MAX_JOURNAL:
+                journal.replace(journal.with_suffix(".log.1"))
+        except OSError:  # journal verrouillé : on continue d'écrire dans l'actuel
+            pass
         flux = open(journal, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stdout or flux
         sys.stderr = sys.stderr or flux
+
+    configurer_journal()
 
     if _deja_lance(args.port):
         if not args.sans_fenetre:
