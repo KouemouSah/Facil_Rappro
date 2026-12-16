@@ -25,7 +25,12 @@ async function api(methode, url, corps, brut) {
   if (corps instanceof FormData) opts.body = corps;
   else if (corps !== undefined) { opts.body = JSON.stringify(corps); opts.headers["Content-Type"] = "application/json"; }
   if (!/^\/api\//.test(url)) throw new Error("Requête refusée"); // l'interface n'appelle que sa propre API locale
-  const r = await fetch(url, opts);
+  let r;
+  try { r = await fetch(url, opts); } catch (_) {
+    connexionPerdue();
+    throw new Error("Connexion perdue avec Easy Rappro");
+  }
+  connexionRetrouvee();
   if (!r.ok) {
     let msg = r.statusText;
     try { msg = (await r.json()).detail || msg; } catch (_) { /* ignoré */ }
@@ -51,7 +56,40 @@ function modale(html, apres) {
   if (premier) premier.focus();
   if (apres) apres($("#modale-corps"));
 }
-function fermerModale() { $("#modale").hidden = true; }
+/* Aperçu de l'état de rapprochement dans l'application (lecteur PDF intégré d'Edge : zoom, impression, téléchargement). */
+function voirApercu(sid) {
+  const url = `/api/sessions/${sid}/apercu.pdf?t=${Date.now()}`;
+  modale(`<div class="ligne espace" style="margin-right:32px"><h2 id="modale-titre" style="margin:0">Aperçu de l'état de rapprochement</h2>
+      <a class="btn btn-petit" href="${url}" target="_blank" rel="noopener" title="Ouvrir dans le lecteur PDF de Windows">Ouvrir à l'extérieur</a></div>
+    <p class="muet petit">Document provisoire, tant que le rapprochement n'est pas validé. Imprimez ou téléchargez-le avec la barre du lecteur.</p>
+    <div class="apercu-cadre"><div class="apercu-attente"><span class="chargement"></span> Génération du PDF…</div>
+      <iframe title="Aperçu PDF de l'état de rapprochement" src="${url}"></iframe></div>`, (m) => {
+    $(".modale-boite").classList.add("large");
+    const cadre = $("iframe", m);
+    cadre.addEventListener("load", () => { const a = $(".apercu-attente", m); if (a) a.remove(); });
+  });
+}
+
+function fermerModale() {
+  $("#modale").hidden = true;
+  $(".modale-boite")?.classList.remove("large");
+  const rappel = S.surFermeture; S.surFermeture = null;
+  if (rappel) rappel(false); // une confirmation fermée sans réponse vaut « Annuler »
+}
+/* Boîte de confirmation à la charte (remplace confirm() du navigateur). Résout true si l'utilisateur confirme. */
+function confirmer({ titre, message, ok = "Confirmer", danger = false }) {
+  return new Promise((resoudre) => {
+    modale(`<h2 id="modale-titre">${esc(titre)}</h2><p class="muet">${esc(message)}</p>
+      <div class="ligne mt" style="justify-content:flex-end">
+        <button class="btn" id="c-annuler" type="button">Annuler</button>
+        <button class="btn ${danger ? "btn-danger-plein" : "btn-principal"}" id="c-ok" type="button">${esc(ok)}</button></div>`, (m) => {
+      S.surFermeture = resoudre;
+      $("#c-annuler", m).addEventListener("click", () => fermerModale());
+      $("#c-ok", m).addEventListener("click", () => { S.surFermeture = null; $("#modale").hidden = true; resoudre(true); });
+      (danger ? $("#c-annuler", m) : $("#c-ok", m)).focus(); // action risquée : le focus reste sur Annuler
+    });
+  });
+}
 $("#modale").addEventListener("click", (e) => { if (e.target.id === "modale" || e.target.hasAttribute("data-fermer")) fermerModale(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") fermerModale(); });
 
@@ -95,19 +133,61 @@ $("#bouton-theme").addEventListener("click", () => {
   try { localStorage.setItem("theme", t); } catch (_) { /* ignoré */ }
 });
 
+/* ── Connexion avec le programme ─────────────────────────────────────────────
+   La fenêtre ne reste jamais blanche : si le programme ne répond plus, un bandeau le dit et propose de réessayer. */
+function connexionPerdue() {
+  const b = $("#connexion");
+  if (!b || !b.hidden) return;
+  b.innerHTML = `<b>La connexion avec Easy Rappro est interrompue.</b> <span>Vos rapprochements en cours sont enregistrés.</span>
+    <button class="btn btn-petit" id="reessayer" type="button">↻ Réessayer</button>`;
+  b.hidden = false;
+  $("#reessayer").addEventListener("click", reessayer);
+}
+function connexionRetrouvee() { const b = $("#connexion"); if (b && !b.hidden) { b.hidden = true; b.innerHTML = ""; } }
+async function reessayer() {
+  try {
+    const r = await fetch("/api/version", { cache: "no-store" });
+    if (!r.ok) throw new Error();
+    connexionRetrouvee();
+    route();
+  } catch (_) {
+    const b = $("#connexion");
+    b.innerHTML = `<b>Easy Rappro ne répond plus.</b> <span>Fermez cette fenêtre et rouvrez Easy Rappro depuis le menu Démarrer : vos rapprochements en cours sont conservés.</span>
+      <button class="btn btn-petit" id="reessayer" type="button">↻ Réessayer</button>`;
+    $("#reessayer").addEventListener("click", reessayer);
+  }
+}
+
 /* ── Navigation ──────────────────────────────────────────────────────────── */
-function route() {
+async function route() {
   fermerModale(); // une modale ne survit pas à un changement de vue
   const [vue, id] = (location.hash.slice(1) || "accueil").split("/");
   $$(".nav-lien").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
   clearInterval(S.sondage);
-  if (vue === "rapprochement") return id ? vueSession(id) : vueChoixSession();
-  if (vue === "historique") return vueHistorique();
-  if (vue === "parametres") return vueParametres();
-  if (vue === "aide") return vueAide();
-  return vueAccueil();
+  try {
+    if (vue === "rapprochement") return await (id ? vueSession(id) : vueChoixSession());
+    if (vue === "historique") return await vueHistorique();
+    if (vue === "parametres") return await vueParametres();
+    if (vue === "aide") return await vueAide();
+    return await vueAccueil();
+  } catch (e) {
+    // Jamais de page blanche : on dit ce qui s'est passé et on propose de recharger.
+    $("#vue").innerHTML = `<div class="vide carte"><div class="gros">⚠</div>Cette page n'a pas pu s'afficher.<div class="muet petit mt">${esc(e.message || e)}</div>
+      <button class="btn btn-principal mt" id="recharger-vue" type="button">↻ Réessayer</button></div>`;
+    $("#recharger-vue").addEventListener("click", route);
+  }
 }
 window.addEventListener("hashchange", route);
+$("#actualiser").addEventListener("click", () => { S.info = null; route(); });
+// Retour sur une fenêtre restée longtemps en arrière-plan : on vérifie la connexion et on rafraîchit.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && !DEMO) {
+    fetch("/api/version", { cache: "no-store" }).then((r) => { if (!r.ok) throw new Error(); connexionRetrouvee(); if (!$("#vue").children.length) route(); })
+      .catch(connexionPerdue);
+  }
+});
+// Fermeture de la fenêtre : le programme s'arrête peu après (un rechargement annule l'arrêt).
+window.addEventListener("pagehide", () => { if (!DEMO && navigator.sendBeacon) navigator.sendBeacon("/api/au-revoir"); });
 
 async function chargerSuggestions() {
   S.sugg = await api("GET", "/api/suggestions");
@@ -197,7 +277,7 @@ async function vueAccueil() {
     const question = enCours
       ? "Une analyse est en cours : elle sera arrêtée (à la fin de la page lue) pour retirer ce fichier. Continuer ?"
       : "Retirer ce fichier du dossier à traiter ?";
-    if (!confirm(question)) return;
+    if (!await confirmer({ titre: "Retirer le fichier", message: question, ok: "Retirer", danger: true })) return;
     b.disabled = true;
     if (enCours) toast("Arrêt de l'analyse en cours…");
     try {
@@ -208,7 +288,7 @@ async function vueAccueil() {
     vueAccueil();
   }));
   $$("[data-suppr]").forEach((b) => b.addEventListener("click", async () => {
-    if (!confirm("Abandonner ce rapprochement en cours ? Les fichiers restent dans les dossiers.")) return;
+    if (!await confirmer({ titre: "Abandonner le rapprochement", message: "Le rapprochement en cours et vos ajustements seront supprimés. Les fichiers restent dans les dossiers : vous pourrez relancer l'analyse.", ok: "Abandonner", danger: true })) return;
     await action(() => api("DELETE", "/api/sessions/" + b.dataset.suppr));
     vueAccueil();
   }));
@@ -294,7 +374,11 @@ async function vueSession(id, garderOnglet) {
   if (S.sid !== id) { S.selB.clear(); S.selC.clear(); S.selEcarts.clear(); S.recherche = ""; if (!garderOnglet) S.onglet = "synthese"; }
   S.sid = id;
   try { S.vue = await api("GET", "/api/sessions/" + id); } catch (e) {
-    $("#vue").innerHTML = `<div class="vide carte">Rapprochement introuvable. <a href="#accueil">Retour</a></div>`; return;
+    // Connexion perdue : le rapprochement existe toujours, seul l'affichage attend (le bandeau le dit).
+    $("#vue").innerHTML = /Connexion perdue/.test(e.message)
+      ? `<div class="vide carte">Le rapprochement s'affichera dès que la connexion sera rétablie.</div>`
+      : `<div class="vide carte">Rapprochement introuvable. <a href="#accueil">Retour</a></div>`;
+    return;
   }
   if (!S.sugg) await chargerSuggestions();
   bandeauClient(S.vue.entreprise);
@@ -313,7 +397,7 @@ function rendreSession() {
         <div class="muet">Compte comptable <b>${esc(s.compte.compte_comptable || s.compta.numero_compte)}</b> · du <b>${fdate(s.debut)}</b> au <b>${fdate(s.fin)}</b> · ${esc(devise())}
         ${valide ? ` · <span class="badge ok">Validé le ${fdate(s.valide_le)}</span>` : ` · <span class="badge info">Brouillon</span>`}</div></div>
       <div class="ligne">
-        <a class="btn" href="${DEMO ? "#" : `/api/sessions/${s.id}/apercu.pdf`}" target="_blank" rel="noopener" id="apercu">Aperçu PDF</a>
+        <button class="btn" type="button" id="apercu">Aperçu PDF</button>
         ${valide ? "" : `<button class="btn btn-principal btn-grand" id="valider" type="button">✓ Valider et générer</button>`}
       </div>
     </div>
@@ -333,7 +417,7 @@ function rendreSession() {
     <div id="onglet"></div>`;
   $$("[data-onglet]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.onglet; rendreSession(); }));
   if ($("#valider")) $("#valider").addEventListener("click", dialogueValidation);
-  if (DEMO) $("#apercu").addEventListener("click", (ev) => { ev.preventDefault(); toast("Démo : l'aperçu PDF est généré par l'application installée."); });
+  $("#apercu").addEventListener("click", () => (DEMO ? toast("Démo : l'aperçu PDF est généré par l'application installée.") : voirApercu(s.id)));
   ({ synthese: ongletSynthese, ecarts: ongletEcarts, pointage: ongletPointage, ecritures: ongletEcritures,
      sources: ongletSources, journal: ongletJournal })[S.onglet]();
 }
@@ -654,9 +738,9 @@ function ongletPointage() {
         <button class="btn btn-principal" id="pointer" type="button" ${S.selB.size && S.selC.size ? "" : "disabled"}>⇄ Pointer</button></div>`;
     $$("[data-filtre]").forEach((b) => b.addEventListener("click", () => { const [c, k] = b.dataset.filtre.split(":"); S.filtre[c] = k; rendreListes(); }));
     $$("[data-code]").forEach((b) => b.addEventListener("click", (ev) => { ev.stopPropagation(); S.recherche = b.dataset.code; $("#recherche").value = S.recherche; rendreListes(); }));
-    $$("[data-depointer]").forEach((b) => b.addEventListener("click", (ev) => {
+    $$("[data-depointer]").forEach((b) => b.addEventListener("click", async (ev) => {
       ev.stopPropagation();
-      if (!confirm(`Dépointer l'ensemble ${b.dataset.depointer} (toutes ses lignes, des deux côtés) ?`)) return;
+      if (!await confirmer({ titre: `Dépointer l'ensemble ${b.dataset.depointer}`, message: "Toutes ses lignes, des deux côtés, redeviennent non rapprochées. L'opération est tracée dans le journal d'audit.", ok: "Dépointer", danger: true })) return;
       majVue(api("DELETE", `/api/sessions/${S.sid}/pointages/${encodeURIComponent(b.dataset.depointer)}`), `Ensemble ${b.dataset.depointer} dépointé`);
     }));
     if (!valide) {
@@ -697,8 +781,8 @@ function ongletPointage() {
         || `<tr><td colspan="6" class="muet">Aucun ensemble</td></tr>`}</tbody></table></div></div>`;
     $("#nb-trouves").textContent = `${ens.length} ensemble(s)`;
     if (!valide) $("#barre").innerHTML = `<span class="muet petit">Pour pointer, revenez à la vue « Deux colonnes ».</span>`;
-    $$("[data-depointer]").forEach((b) => b.addEventListener("click", () => {
-      if (!confirm(`Dépointer l'ensemble ${b.dataset.depointer} (toutes ses lignes, des deux côtés) ?`)) return;
+    $$("[data-depointer]").forEach((b) => b.addEventListener("click", async () => {
+      if (!await confirmer({ titre: `Dépointer l'ensemble ${b.dataset.depointer}`, message: "Toutes ses lignes, des deux côtés, redeviennent non rapprochées. L'opération est tracée dans le journal d'audit.", ok: "Dépointer", danger: true })) return;
       majVue(api("DELETE", `/api/sessions/${S.sid}/pointages/${encodeURIComponent(b.dataset.depointer)}`), `Ensemble ${b.dataset.depointer} dépointé`);
     }));
   };
@@ -750,8 +834,8 @@ function ongletSources() {
   $$("[data-page]").forEach((b) => b.addEventListener("click", () => { const [cote, page, id] = b.dataset.page.split(":"); voirPage(cote, +page, id); }));
   $$("[data-confirmer]").forEach((b) => b.addEventListener("click", () => majVue(api("PUT", `/api/sessions/${S.sid}/lignes/${b.dataset.confirmer}`, {}), "Ligne vérifiée")));
   $$("[data-supprimer]").forEach((b) => b.addEventListener("click", () => {
-    if (confirm(`Supprimer la ligne ${b.dataset.supprimer} ? (à réserver aux lignes lues par erreur : pied de page, état déjà établi…)`))
-      majVue(api("DELETE", `/api/sessions/${S.sid}/lignes/${b.dataset.supprimer}`), "Ligne supprimée");
+    confirmer({ titre: `Supprimer la ligne ${b.dataset.supprimer}`, message: "À réserver aux lignes lues par erreur (pied de page, ligne d'un état déjà établi). La suppression et les valeurs de la ligne sont tracées dans le journal d'audit.", ok: "Supprimer", danger: true })
+      .then((oui) => { if (oui) majVue(api("DELETE", `/api/sessions/${S.sid}/lignes/${b.dataset.supprimer}`), "Ligne supprimée"); });
   }));
   $$("[data-modifier]").forEach((b) => b.addEventListener("click", () => { const [cote, id] = b.dataset.modifier.split(":"); dialogueLigne(cote, doc(cote).lignes.find((l) => l.id === id)); }));
   $$("[data-ajouter]").forEach((b) => b.addEventListener("click", () => dialogueLigne(b.dataset.ajouter, null)));
@@ -940,7 +1024,7 @@ async function vueParametres() {
       action(() => api("PUT", "/api/comptes", c), "Compte enregistré");
     });
     $("[data-sup]", tr).addEventListener("click", async () => {
-      if (!confirm("Supprimer ce compte du référentiel ?")) return;
+      if (!await confirmer({ titre: "Supprimer le compte", message: "Ce compte sera retiré du référentiel. Les rapprochements déjà validés ne sont pas modifiés.", ok: "Supprimer", danger: true })) return;
       await action(() => api("DELETE", "/api/comptes/" + encodeURIComponent(tr.dataset.compte))); vueParametres();
     });
   });
@@ -955,7 +1039,7 @@ async function vueParametres() {
   });
   $("#enr-regles").addEventListener("click", () => action(() => api("PUT", "/api/parametres", { regles: lireRegles() }), "Règles enregistrées"));
   $("#defaut-regles").addEventListener("click", async () => {
-    if (!confirm("Rétablir les règles par défaut ?")) return;
+    if (!await confirmer({ titre: "Rétablir les règles par défaut", message: "Vos règles personnalisées seront remplacées par les règles livrées avec Easy Rappro.", ok: "Rétablir", danger: true })) return;
     await action(() => api("PUT", "/api/parametres", { regles: [] }), "Règles par défaut rétablies"); vueParametres();
   });
   $("#jrn-detaille").addEventListener("change", (ev) => action(() => api("PUT", "/api/journal", { detaille: ev.target.checked }),

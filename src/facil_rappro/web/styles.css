@@ -236,3 +236,15 @@ iframe.aide { width: 100%; height: calc(100vh - 140px); border: 1px solid var(--
 tr.sous-total td { background: var(--surface-2); font-weight: 600; font-size: 12px; color: var(--texte-2); }
 .barre-lot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--accent); background: var(--accent-doux); border-radius: 10px; }
 @media (max-width: 720px) { .ecart-part { grid-template-columns: 1fr; } .ecart-part-montant { text-align: left; } }
+
+/* Connexion interrompue avec le programme local */
+.connexion { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; background: var(--danger-doux); color: var(--danger); border: 1px solid var(--danger); }
+.connexion span { color: var(--texte); }
+.btn-danger-plein { background: var(--danger); border-color: var(--danger); color: #fff; }
+.btn-danger-plein:hover { filter: brightness(.92); }
+/* Aperçu PDF intégré */
+.modale-boite.large { width: min(1200px, 100%); height: 92vh; max-height: 92vh; display: flex; flex-direction: column; }
+.modale-boite.large #modale-corps { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.apercu-cadre { position: relative; flex: 1; min-height: 300px; border: 1px solid var(--filet); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
+.apercu-cadre iframe { width: 100%; height: 100%; border: 0; display: block; }
+.apercu-attente { position: absolute; inset: 0; display: grid; place-items: center; color: var(--texte-2); }
