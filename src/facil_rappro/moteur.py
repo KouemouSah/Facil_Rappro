@@ -475,6 +475,126 @@ def _ajust(ligne: Ligne, s: Session) -> dict:
             "categorie": c.get("categorie", ""), "compte": c.get("compte", ""), "action": c.get("action", "")}
 
 
+# ── Analyse de l'écart (pour l'utilisateur) ─────────────────────────────────
+def incoherence(rel: Releve) -> Decimal | None:
+    """Clôture lue − (ouverture lue + mouvements lus) : 0 si le document lu se tient. None si un solde manque."""
+    if rel.solde_ouverture is None or rel.solde_cloture is None:
+        return None
+    propres = sum((ligne.flux for ligne in rel.lignes if not ligne.id.startswith("R")), ZERO)
+    return rel.solde_cloture - (rel.solde_ouverture + propres)
+
+
+def analyse_ecart(s: Session, p: Parametres) -> dict:
+    """D'où vient l'écart, en clair. Une fois les deux documents bien lus, pointer deux lignes ne change jamais
+    l'écart (elles y figuraient déjà, de part et d'autre) : il se décompose exactement en
+    écart d'ouverture + différences acceptées sur des pointages + incohérences de lecture des deux documents.
+    S'y ajoutent des « points à vérifier » qui ne changent pas l'écart mais les écritures proposées."""
+    e = etat(s, p)
+    dec = e["decimales"]
+    f = lambda v: fmt_montant(v, dec)  # noqa: E731
+    parts: list[dict] = []
+    ouv = e["ecart_ouverture"]
+    if ouv:
+        parts.append({"cle": "ouverture", "montant": ouv, "titre": "Écart déjà présent à l'ouverture",
+                      "explication": "Au début de la période, le solde comptable et le solde bancaire n'étaient déjà pas "
+                      "égaux : ce sont les suspens du rapprochement précédent. Saisissez le rapprochement précédent "
+                      "(Synthèse) : l'écart d'ouverture sera reporté en ligne et pointé sur l'opération qui le dénoue.",
+                      "onglet": "synthese"})
+    avec_ecart = [pt for pt in s.pointages if pt.ecart and pt.mode != "frais"]
+    if avec_ecart:
+        parts.append({"cle": "pointages", "montant": -sum((pt.ecart for pt in avec_ecart), ZERO),
+                      "titre": f"{len(avec_ecart)} ensemble(s) rapproché(s) avec une différence",
+                      "explication": "Ces ensembles rapprochent des montants qui ne sont pas égaux ; la différence reste "
+                      "dans l'écart. Dépointez-les, ou pointez « avec frais » si la banque a retenu des frais.",
+                      "codes": [pt.code for pt in avec_ecart], "onglet": "pointage"})
+    for cle, nom, rel, signe in (("lecture_banque", "relevé bancaire", s.banque, -1),
+                                 ("lecture_compta", "extrait comptable", s.compta, 1)):
+        ic = incoherence(rel)
+        if ic is None:
+            parts.append({"cle": cle, "montant": None, "titre": f"Solde introuvable sur le {nom}",
+                          "explication": "Sans solde d'ouverture et de clôture, la lecture ne peut pas être vérifiée. "
+                          "Saisissez-les dans « Données lues » (Corriger les soldes).", "onglet": "sources"})
+        elif abs(ic) > Decimal("0.01"):
+            indices = _indices_lecture(rel, ic, f)
+            parts.append({"cle": cle, "montant": signe * ic, "titre": f"Le {nom} lu ne boucle pas",
+                          "explication": f"Ouverture + opérations lues ≠ clôture lue : il manque {f(abs(ic))} "
+                          f"{'d’entrées' if ic > 0 else 'de sorties'} (ou une ligne est mal lue). Comparez les lignes "
+                          "avec la page dans « Données lues ».", "indices": indices, "onglet": "sources"})
+    connu = sum((x["montant"] for x in parts if x["montant"] is not None), ZERO)
+    reste = e["ecart"] - connu
+    if abs(reste) > Decimal("0.01") and all(x["montant"] is not None for x in parts):
+        parts.append({"cle": "autre", "montant": reste, "titre": "Part non expliquée",
+                      "explication": "Vérifiez les lignes reportées de la période précédente et les soldes saisis.",
+                      "onglet": "ecarts"})
+    return {"ecart": e["ecart"], "statut": e["statut"], "parts": parts, "verifications": verifications(s, p, f)}
+
+
+def _indices_lecture(rel: Releve, ic: Decimal, f) -> list[str]:
+    """Contrôles classiques du comptable sur un écart de lecture."""
+    out = []
+    v = abs(ic)
+    egales = [ligne.id for ligne in rel.lignes if ligne.montant == v]
+    moities = [ligne.id for ligne in rel.lignes if ligne.montant * 2 == v]
+    if egales:
+        out.append(f"L'écart vaut le montant de {', '.join(egales[:4])}{' …' if len(egales) > 4 else ''} : une ligne "
+                   "de ce montant manque ou est lue deux fois ?")
+    if moities:
+        out.append(f"L'écart vaut deux fois {f(v / 2)} ({', '.join(moities[:4])}{' …' if len(moities) > 4 else ''}) : "
+                   "deux lignes de ce montant manquent, ou une ligne a son débit et son crédit inversés ?")
+    if v == v.to_integral_value() and v % 9 == 0 and v >= 9:
+        out.append("L'écart est divisible par 9 : deux chiffres inversés dans un montant (ex. 54 lu 45) ?")
+    return out[:5]
+
+
+def verifications(s: Session, p: Parametres, f=None) -> list[dict]:
+    """Ce qui ne change pas l'écart mais fausserait les écritures proposées."""
+    f = f or (lambda v: fmt_montant(v, 2))
+    nb, nc = non_pointees(s)
+    out: list[dict] = []
+    # Même opération avec des frais retenus par la banque (ex. virement de 2 000 000 débité 2 012 500).
+    pris = set()
+    for b in nb:
+        for c in nc:
+            if c.id in pris or (b.flux > 0) != (c.flux > 0) or not b.date or not c.date:
+                continue
+            d = abs(b.flux) - abs(c.flux)
+            if d and abs(d) <= Decimal("0.03") * abs(c.flux) and abs((b.date - c.date).days) <= 7:
+                frais = b.flux < 0 and d > 0
+                out.append({"type": "quasi", "banque": [b.id], "compta": [c.id], "frais": frais,
+                            "titre": f"Même opération ? {b.id} {f(b.flux)} ↔ {c.id} {f(c.flux)}",
+                            "explication": f"Montants voisins à {abs((b.date - c.date).days)} jour(s) d'intervalle, "
+                            f"différence {f(abs(d))}" + (" : sans doute des frais retenus par la banque. « Pointer avec "
+                            "frais » rapproche les deux lignes et propose d'enregistrer la différence en frais bancaires."
+                            if frais else ". Pointez-les si c'est la même opération.")})
+                pris.add(c.id)
+                break
+    # Écriture globale de frais déjà passée en comptabilité, alors que les frais bancaires sont proposés en écritures.
+    rf = regle_frais(p)
+    motif = re.compile(r"agio|frais|comm|interet", re.I)
+    a_passer = [b for b in nb if s.classements.get(b.id, {}).get("action") == "a_comptabiliser"
+                and s.classements.get(b.id, {}).get("compte") in (rf.compte, "6745")]
+    total = sum((b.flux for b in a_passer), ZERO)
+    # Une écriture qui regroupe les frais de la période a un montant du même ordre que leur total.
+    globales = [c for c in nc if motif.search(compact(c.libelle)) and c.flux < 0 and total
+                and abs(total) / 2 <= abs(c.flux) <= abs(total) * 2]
+    if a_passer and globales:
+        for c in globales:
+            out.append({"type": "double", "banque": [b.id for b in a_passer], "compta": [c.id],
+                        "titre": f"Frais déjà comptabilisés ? {c.id} « {c.libelle} » {f(c.flux)}",
+                        "explication": f"La comptabilité contient déjà une écriture de frais ({f(c.flux)}), et "
+                        f"{len(a_passer)} frais bancaires ({f(total)}) sont proposés en écritures à passer : ils "
+                        "seraient comptés deux fois. Si cette écriture les regroupe, pointez-la avec ces lignes "
+                        "(Pointage, sélection multiple)."})
+    # Opérations non identifiées.
+    attente = [b for b in nb if s.classements.get(b.id, {}).get("compte") == "4711"]
+    if attente:
+        out.append({"type": "attente", "banque": [b.id for b in attente], "compta": [],
+                    "titre": f"{len(attente)} opération(s) bancaire(s) non identifiée(s)",
+                    "explication": "Elles iraient au compte d'attente 4711 : précisez le vrai compte, ou pointez-les "
+                    "si l'écriture existe déjà en comptabilité sous un autre montant ou une autre date."})
+    return out
+
+
 # ── Écritures à passer ──────────────────────────────────────────────────────
 def libelle_periode(debut: date | None, fin: date | None) -> str:
     if not debut or not fin:
@@ -691,7 +811,8 @@ def explication(s: Session, p: Parametres) -> list[str]:
 
 
 # ── Ajustements utilisateur ─────────────────────────────────────────────────
-def pointer_manuellement(s: Session, banque: list[str], compta: list[str], p: Parametres) -> Pointage:
+def pointer_manuellement(s: Session, banque: list[str], compta: list[str], p: Parametres,
+                         frais: bool = False) -> Pointage:
     idx = s.index()
     total_b = sum((idx[i].flux for i in banque), ZERO)
     total_c = sum((idx[i].flux for i in compta), ZERO)
@@ -700,13 +821,20 @@ def pointer_manuellement(s: Session, banque: list[str], compta: list[str], p: Pa
         raise ValueError("Une des lignes est déjà pointée : dépointez-la d'abord.")
     if not banque or not compta:
         raise ValueError("Sélectionnez au moins une ligne de chaque côté.")
-    pt = Pointage(_id(), banque, compta, "manuel", 100.0, total_b - total_c,
-                  "Pointage manuel" + (f" avec écart {total_b - total_c}" if total_b != total_c else ""))
+    avec_frais = frais and total_b != total_c
+    pt = Pointage(_id(), banque, compta, "frais" if avec_frais else "manuel", 100.0, total_b - total_c,
+                  ("Pointage manuel, différence en frais bancaires" if avec_frais else "Pointage manuel")
+                  + (f" ({total_b - total_c})" if total_b != total_c else ""))
     s.pointages.append(pt)
     lettrer(s)
     classer(s, p)
     s.trace("pointage manuel", lettrage=pt.code, banque=banque, compta=compta, ecart=str(pt.ecart))
     return pt
+
+
+def est_manuel(pt: Pointage) -> bool:
+    """Pointage fait par l'utilisateur (y compris « avec frais ») : conservé quand on relance l'automatique."""
+    return pt.mode == "manuel" or pt.motif.startswith("Pointage manuel")
 
 
 def depointer(s: Session, pointage_id: str, p: Parametres) -> None:
@@ -728,7 +856,7 @@ def reclasser(s: Session, ligne_id: str, p: Parametres, **champs) -> None:
 
 def relancer(s: Session, p: Parametres) -> None:
     anciens = list(s.pointages)
-    manuels = [pt for pt in s.pointages if pt.mode == "manuel"]
+    manuels = [pt for pt in s.pointages if est_manuel(pt)]
     s.pointages = pointer(s.banque.lignes, s.compta.lignes, p, manuels)
     lettrer(s, anciens)
     classer(s, p)
@@ -920,4 +1048,5 @@ def vue_complete(s: Session, p: Parametres) -> dict:
         "controles": controles(s, p),
         "ecritures": en_json(ecritures(s, p)),
         "explication": explication(s, p),
+        "analyse_ecart": en_json(analyse_ecart(s, p)),
     }

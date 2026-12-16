@@ -256,21 +256,24 @@ def _colonne_texte(m: Mot, entete: EnTete) -> str:
     return _plus_proche(m.xc, entete, set(cles)) or "libelle"
 
 
-# Date d'opération rognée par le bord du scan : « /10/2026 », « V10/2026 », « 6/08/2026 » (pour 26/08).
-RE_DATE_TRONQUEE = re.compile(r"\D{0,2}\d?[/.\-]?\d{1,2}[/.\-]\d{4}")
+# Date d'opération rognée par le bord du scan : « /10/2026 », « V10/2026 », « 6/08/2026 » (pour 26/08), « 705/ »,
+# « /06/0 », « 3/20 », « V017. », « D2/2026 » : un fragment court avec un chiffre et un séparateur, sans date entière.
+RE_DATE_TRONQUEE = re.compile(r"(?=.*\d)(?=.*[/.\-])\S{2,10}")
 RE_DATE_ENTIERE = re.compile(r"\d{2}[/.\-]\d{2}[/.\-]\d{2,4}")
 
 
 def _date_tronquee(mots: list[Mot], entete: EnTete) -> Mot | None:
-    """Mot de la colonne Date qui ressemble à une date amputée de ses premiers caractères. N'a de sens que si le
-    tableau a une colonne Date de valeur, qui fournit alors la date de remplacement."""
+    """Mot de la colonne Date qui ressemble à une date amputée (bord du scan). N'a de sens que si le tableau a une
+    colonne Date de valeur, qui fournit alors la date de remplacement. Le mot doit être dans la colonne Date
+    elle-même (plus proche d'elle que du libellé et de la date de valeur)."""
     if "date_valeur" not in entete.colonnes:
         return None
     x_date, x_val = entete.centre("date"), entete.centre("date_valeur")
+    x_lib = entete.centre("libelle") if "libelle" in entete.colonnes else None
     for m in mots:
         t = m.texte.strip()
-        if abs(m.xc - x_date) < abs(m.xc - x_val) and RE_DATE_TRONQUEE.fullmatch(t) \
-                and not RE_DATE_ENTIERE.fullmatch(t):
+        if abs(m.xc - x_date) < abs(m.xc - x_val) and (x_lib is None or abs(m.xc - x_date) < abs(m.xc - x_lib)) \
+                and RE_DATE_TRONQUEE.fullmatch(t) and not RE_DATE_ENTIERE.fullmatch(t):
             return m
     return None
 
