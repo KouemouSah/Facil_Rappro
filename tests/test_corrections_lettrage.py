@@ -136,10 +136,15 @@ def test_api_corrections_et_image_de_page(client, tmp_path):  # noqa: F811
     assert code == "AA"
     r = c.put(f"/api/sessions/{sid}/lignes/{ligne['id']}", json={"libelle": "LIBELLE CORRIGE"})
     assert r.status_code == 200 and r.json()["session"]["banque"]["lignes"][0]["libelle"] == "LIBELLE CORRIGE"
-    assert c.put(f"/api/sessions/{sid}/lignes/{ligne['id']}", json={"debit": "x"}).status_code == 400
-    assert c.post(f"/api/sessions/{sid}/lignes", json={"cote": "banque", "date": "2026-09-30", "debit": "12"}).status_code == 200
-    assert c.delete(f"/api/sessions/{sid}/pointages/{code}").status_code == 200
-    assert c.delete(f"/api/sessions/{sid}/pointages/{code}").status_code == 404
+    # Les requêtes qui modifient l'état sont faites hors des assert (supprimés avec python -O).
+    refus = c.put(f"/api/sessions/{sid}/lignes/{ligne['id']}", json={"debit": "x"})
+    assert refus.status_code == 400
+    ajout = c.post(f"/api/sessions/{sid}/lignes", json={"cote": "banque", "date": "2026-09-30", "debit": "12"})
+    assert ajout.status_code == 200
+    depointe = c.delete(f"/api/sessions/{sid}/pointages/{code}")
+    assert depointe.status_code == 200
+    encore = c.delete(f"/api/sessions/{sid}/pointages/{code}")
+    assert encore.status_code == 404
     img = c.get(f"/api/sessions/{sid}/page", params={"cote": "banque", "page": 1})
     assert img.status_code == 200 and img.headers["content-type"] == "image/png" and img.content[:4] == b"\x89PNG"
     assert c.get(f"/api/sessions/{sid}/page", params={"cote": "banque", "page": 99}).status_code == 404
