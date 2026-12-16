@@ -174,7 +174,8 @@ La somme des parts est l'écart final, au centime.
 **2. Points à vérifier avant de valider.** Ils ne changent pas l'écart, mais fausseraient les écritures proposées :
 
 - **Même opération ?** Une opération bancaire et une écriture comptable de montants voisins (3 % au plus), à quelques jours d'intervalle. Par exemple, un virement de 2 000 000 débité 2 012 500 : les 12 500 sont des frais retenus par la banque. **Pointer avec frais** rapproche les deux lignes et propose d'enregistrer la différence en frais bancaires (6318).
-- **Frais déjà comptabilisés ?** La comptabilité contient déjà une écriture globale de frais ou d'agios du même ordre que les frais bancaires proposés : ils seraient comptés deux fois. Pointez-la avec ces frais (Pointage, sélection multiple).
+- **Écriture globale de frais reconnue.** Beaucoup de comptables passent une seule écriture pour tous les frais de la période (« AGIOS + FRAIS »). Si son montant est **exactement** égal au total des frais de la période, Easy Rappro la pointe avec eux. Ce total comprend les lignes de frais et d'agios, et les frais retenus dans des virements (par exemple un virement de 2 000 000 débité 2 012 500). Aucun frais n'est alors proposé en écriture une seconde fois. L'ensemble porte le type « frais global » ; dépointez-le si ce n'est pas le cas.
+- **Frais déjà comptabilisés ?** S'il n'y a pas d'égalité exacte mais qu'une écriture de frais du même ordre existe, Easy Rappro ne décide pas à votre place : il vous signale le risque de double comptabilisation. Pointez-la avec les frais qu'elle regroupe (Pointage, sélection multiple).
 - **Opérations non identifiées** : elles iraient au compte d'attente 4711.
 
 **3. Opérations non rapprochées**, regroupées par ce qu'il faut en faire, avec leur total :
@@ -183,7 +184,7 @@ La somme des parts est l'écart final, au centime.
 - **Écritures comptables pas encore passées à la banque** (suspens normaux de fin de période) ;
 - **Opérations bancaires mises en attente ou ignorées**.
 
-Les filtres (Banque / Comptabilité, traitement) et la zone de recherche (libellé, montant, date) réduisent la liste. Chaque opération non rapprochée reçoit une **proposition** :
+**Liste simple** affiche toutes les opérations dans un seul tableau trié par date, avec une colonne Côté ; **Grouper** revient aux groupes. Les filtres (Banque / Comptabilité, traitement) et la zone de recherche (libellé, montant, date) réduisent la liste. Chaque opération non rapprochée reçoit une **proposition** :
 
 ![Onglet Écarts à traiter : catégorie, compte et traitement proposés, modifiables ligne à ligne ou par lot](assets/captures/ecarts.png)
 

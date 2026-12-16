@@ -99,6 +99,7 @@ class Pointage:
     ecart: Decimal = ZERO
     motif: str = ""
     code: str = ""  # code de lettrage, stable : AA, AB… (un par ensemble d'écritures rapprochées)
+    couvre: list[str] = field(default_factory=list)  # frais_global : pointages « frais » dont la différence est incluse
 
 
 def _jetons_ref(ligne: Ligne) -> set[str]:
@@ -280,6 +281,8 @@ def nouvelle_session(compte: Compte, banque: Releve, compta: Releve, p: Parametr
                 cible.lignes.insert(i - 1, ligne)
     report_ouverture(s, p)
     s.pointages = pointer(banque.lignes, compta.lignes, p)
+    classer(s, p)
+    regrouper_frais(s, p)
     lettrer(s)
     classer(s, p)
     s.trace("rapprochement automatique", pointages=len(s.pointages))
@@ -459,8 +462,9 @@ def ecarts_frais(s: Session, p: Parametres) -> list[dict]:
     idx = s.index()
     rf = regle_frais(p)
     out = []
+    couverts = {i for pt in s.pointages if pt.mode == "frais_global" for i in pt.couvre}
     for pt in s.pointages:
-        if pt.mode != "frais" or not pt.ecart or not pt.banque or pt.banque[0] not in idx:
+        if pt.mode != "frais" or not pt.ecart or not pt.banque or pt.banque[0] not in idx or pt.id in couverts:
             continue
         b = idx[pt.banque[0]]
         out.append({"id": f"{b.id}~frais", "date": b.date, "libelle": f"Frais inclus dans « {b.libelle} »",
@@ -473,6 +477,87 @@ def _ajust(ligne: Ligne, s: Session) -> dict:
     c = s.classements.get(ligne.id, {})
     return {"id": ligne.id, "date": ligne.date, "libelle": ligne.libelle, "flux": ligne.flux,
             "categorie": c.get("categorie", ""), "compte": c.get("compte", ""), "action": c.get("action", "")}
+
+
+# ── Écriture globale de frais ───────────────────────────────────────────────
+MOTIF_FRAIS_GLOBAL = re.compile(r"agio|frais|comm(?!erc)|interet", re.I)
+
+
+def _comptes_frais(p: Parametres) -> set[str]:
+    return {r.compte for r in p.regles if re.search(r"frais|agio", r.categorie, re.I)} | {"6318", "6745"}
+
+
+def regrouper_frais(s: Session, p: Parametres) -> None:
+    """Le comptable passe souvent UNE écriture pour tous les frais de la période (« AGIOS+FRAIS »). Les frais
+    bancaires seraient alors comptabilisés deux fois : par cette écriture, et par les écritures proposées.
+
+    Si une écriture comptable non pointée de frais/agios vaut EXACTEMENT (au centime) le total des frais de la
+    période — lignes de frais et d'agios à comptabiliser, plus les frais retenus dans des virements (pointages
+    « frais ») et, si nécessaire, les quasi-correspondances (même opération avec frais) — elle est pointée avec
+    eux (mode « frais_global ») : plus rien n'est proposé en double. Une égalité exacte est une preuve aussi forte
+    qu'un pointage au montant exact ; sinon, rien n'est fait automatiquement (voir `verifications`)."""
+    comptes = _comptes_frais(p)
+    nb, nc = non_pointees(s)
+    globales = [c for c in nc if c.flux < 0 and MOTIF_FRAIS_GLOBAL.search(compact(c.libelle))]
+    if not globales:
+        return
+    lignes = [b for b in nb if b.flux < 0 and s.classements.get(b.id, {}).get("action") == "a_comptabiliser"
+              and s.classements.get(b.id, {}).get("compte") in comptes]
+    inclus = [pt for pt in s.pointages if pt.mode == "frais" and pt.ecart < 0]
+    quasi = _quasi_frais(nb, nc, exclus={c.id for c in globales})
+    par_compte: dict[str, list[Ligne]] = {}
+    for b in lignes:
+        par_compte.setdefault(s.classements[b.id]["compte"], []).append(b)
+    # Candidats : tous les frais, ou une seule nature (frais seuls, agios seuls).
+    familles = [lignes] + ([v for v in par_compte.values()] if len(par_compte) > 1 else [])
+    for c in globales:
+        cible = -c.flux
+        trouve = None
+        for fam in familles:
+            base = -sum((b.flux for b in fam), ZERO) - sum((pt.ecart for pt in inclus), ZERO)
+            for k in range(len(quasi) + 1 if len(quasi) <= 4 else 1):
+                for combo in itertools.combinations(quasi, k):
+                    if base + sum((d for _, _, d in combo), ZERO) == cible:
+                        trouve = (fam, combo)
+                        break
+                if trouve:
+                    break
+            if trouve:
+                break
+        if not trouve:
+            continue
+        fam, combo = trouve
+        couvre = [pt.id for pt in inclus]
+        for b, cq, d in combo:
+            pt = Pointage(_id(), [b.id], [cq.id], "frais", 100.0, b.flux - cq.flux,
+                          f"Même opération avec frais retenus ({d}), inclus dans l'écriture « {c.libelle} »")
+            s.pointages.append(pt)
+            couvre.append(pt.id)
+        total_b = sum((b.flux for b in fam), ZERO)
+        s.pointages.append(Pointage(
+            _id(), [b.id for b in fam], [c.id], "frais_global", 100.0, total_b - c.flux,
+            f"Écriture globale de frais : « {c.libelle} » = {len(fam)} frais bancaires + {len(couvre)} frais retenus "
+            "dans des virements (égalité exacte) — déjà comptabilisés, rien n'est proposé en double", couvre=couvre))
+        for b in fam:
+            s.classements.pop(b.id, None)
+        return  # une seule écriture globale par période
+
+
+def _quasi_frais(nb: list[Ligne], nc: list[Ligne], exclus: set[str]) -> list[tuple[Ligne, Ligne, Decimal]]:
+    """Paires (banque, compta, frais) : même sortie, la banque a débité un peu plus (≤ 3 %), à 7 jours au plus."""
+    out, pris = [], set(exclus)
+    for b in nb:
+        if b.flux >= 0 or not b.date:
+            continue
+        for c in nc:
+            if c.id in pris or c.flux >= 0 or not c.date:
+                continue
+            d = abs(b.flux) - abs(c.flux)
+            if 0 < d <= Decimal("0.03") * abs(c.flux) and abs((b.date - c.date).days) <= 7:
+                out.append((b, c, d))
+                pris.add(c.id)
+                break
+    return out
 
 
 # ── Analyse de l'écart (pour l'utilisateur) ─────────────────────────────────
@@ -500,9 +585,12 @@ def analyse_ecart(s: Session, p: Parametres) -> dict:
                       "égaux : ce sont les suspens du rapprochement précédent. Saisissez le rapprochement précédent "
                       "(Synthèse) : l'écart d'ouverture sera reporté en ligne et pointé sur l'opération qui le dénoue.",
                       "onglet": "synthese"})
-    avec_ecart = [pt for pt in s.pointages if pt.ecart and pt.mode != "frais"]
+    ecart_pt = {pt.id: pt.ecart for pt in s.pointages}
+    def net(pt):  # noqa: E306 — un frais_global compense les frais inclus qu'il couvre
+        return pt.ecart + sum((ecart_pt.get(i, ZERO) for i in pt.couvre), ZERO) if pt.mode == "frais_global" else pt.ecart
+    avec_ecart = [pt for pt in s.pointages if pt.mode != "frais" and net(pt)]
     if avec_ecart:
-        parts.append({"cle": "pointages", "montant": -sum((pt.ecart for pt in avec_ecart), ZERO),
+        parts.append({"cle": "pointages", "montant": -sum((net(pt) for pt in avec_ecart), ZERO),
                       "titre": f"{len(avec_ecart)} ensemble(s) rapproché(s) avec une différence",
                       "explication": "Ces ensembles rapprochent des montants qui ne sont pas égaux ; la différence reste "
                       "dans l'écart. Dépointez-les, ou pointez « avec frais » si la banque a retenu des frais.",
@@ -585,6 +673,11 @@ def verifications(s: Session, p: Parametres, f=None) -> list[dict]:
                         f"{len(a_passer)} frais bancaires ({f(total)}) sont proposés en écritures à passer : ils "
                         "seraient comptés deux fois. Si cette écriture les regroupe, pointez-la avec ces lignes "
                         "(Pointage, sélection multiple)."})
+    for pt in s.pointages:
+        if pt.mode == "frais_global":
+            out.insert(0, {"type": "info", "banque": list(pt.banque), "compta": list(pt.compta),
+                           "titre": f"Écriture globale de frais reconnue ({pt.code})",
+                           "explication": pt.motif + ". Dépointez l'ensemble si ce n'est pas le cas."})
     # Opérations non identifiées.
     attente = [b for b in nb if s.classements.get(b.id, {}).get("compte") == "4711"]
     if attente:
@@ -858,6 +951,8 @@ def relancer(s: Session, p: Parametres) -> None:
     anciens = list(s.pointages)
     manuels = [pt for pt in s.pointages if est_manuel(pt)]
     s.pointages = pointer(s.banque.lignes, s.compta.lignes, p, manuels)
+    classer(s, p)
+    regrouper_frais(s, p)
     lettrer(s, anciens)
     classer(s, p)
     s.trace("relance du pointage automatique")
