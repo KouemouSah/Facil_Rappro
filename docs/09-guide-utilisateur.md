@@ -306,4 +306,5 @@ Vous pouvez aussi vérifier à tout moment : **Paramètres → À propos et mise
 | La fenêtre ne s'ouvre pas | Edge absent ou bloqué | L'application s'ouvre alors dans le navigateur par défaut ; sinon ouvrez `http://127.0.0.1:8765/` |
 | L'application s'est fermée seule | Fenêtre fermée ou inactive plus de 90 s | Relancez-la ; vos brouillons sont conservés |
 | Avertissement SmartScreen à l'installation | Installateur non encore signé | Vérifiez la provenance, puis « Exécuter quand même » ; ou faites installer par votre service informatique |
-| Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il ne contient que des messages techniques ; relisez-le avant envoi. |
+| Besoin d'un diagnostic | — | Transmettez à l'éditeur le journal `%LOCALAPPDATA%\Facil_Rappro\facil_rappro.log`. Il ne contient que des messages techniques (noms de fichiers, nombres de lignes, durée de lecture de chaque page) ; relisez-le avant envoi. |
+| Lecture lente d'un PDF scanné | Chaque page scannée passe par l'OCR (quelques secondes par page) | Le journal indique la durée de chaque page. Préférez un relevé PDF natif, Excel, CSV ou MT940 quand la banque le propose : la lecture est alors instantanée. |

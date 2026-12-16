@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from dataclasses import asdict
 from datetime import datetime
@@ -38,6 +40,8 @@ from .moteur import (
     vue_complete,
 )
 from .texte import compact
+
+JOURNAL = logging.getLogger("facil_rappro.analyse")
 
 WEB = Path(__file__).parent / "web"
 HOTES_AUTORISES = {"127.0.0.1", "localhost"}
@@ -156,7 +160,10 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             def prog(msg, i, n):
                 tache.message, tache.avance, tache.total = msg, i, n
 
+            t0 = time.perf_counter()
+            JOURNAL.info("Analyse lancée")
             fichiers = esp.analyser(prog)
+            t1 = time.perf_counter()
             tache.message = "Rapprochement…"
             paires = esp.apparier(fichiers)
             p = esp.stockage.parametres()
@@ -185,6 +192,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             erreurs = [{"fichier": f.nom, "erreur": f.erreur} for f in fichiers if f.erreur]
             tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs}
             tache.message = f"{len(crees)} rapprochement(s) prêt(s)"
+            JOURNAL.info("Analyse terminée en %.1f s : lecture %.1f s, rapprochement %.2f s, %d rapprochement(s)",
+                         time.perf_counter() - t0, t1 - t0, time.perf_counter() - t1, len(crees))
         except Exception as e:  # pragma: no cover - remonté à l'interface
             tache.erreur = f"{e}"
             traceback.print_exc()
@@ -223,7 +232,11 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         if (esp.racine / "1_A_TRAITER").resolve() not in p.parents:
             raise HTTPException(403, "Seuls les fichiers à traiter peuvent être retirés.")
         if p.exists():
-            p.unlink()
+            try:
+                p.unlink()
+            except PermissionError as e:  # Windows : fichier ouvert ailleurs (Excel, lecteur PDF, analyse en cours)
+                raise HTTPException(409, "Ce fichier est ouvert dans une autre application ou en cours de lecture : "
+                                         "fermez-le, ou attendez la fin de l'analyse, puis réessayez.") from e
         return {"ok": True}
 
     # ── Sessions ──
