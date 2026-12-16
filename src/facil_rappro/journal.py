@@ -16,7 +16,7 @@ import re
 from pathlib import Path
 
 _etat = {"detaille": False}
-_NOMBRE = re.compile(r"(?<![\w/])[-−]?\d[\d  .,']{2,}\d(?![\w/])|(?<![\w/])\d{4,}(?![\w/])")
+_NOMBRE = re.compile(r"(?<![\w/])[-−]?\d[\d \u00a0\u202f.,']{2,}\d(?![\w/])|(?<![\w/])\d{4,}(?![\w/])")
 
 
 def chemin_journal() -> Path:

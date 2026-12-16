@@ -160,3 +160,4 @@ def test_masquage_des_montants_dans_les_messages():
     assert J.texte("Écart non justifié de -1 234 567,89 : pointer") == "Écart non justifié de ••• : pointer"
     assert J.texte("Relevé du 01/09/2026 au 31/10/2026") == "Relevé du 01/09/2026 au 31/10/2026"
     assert J.compte("00012345678") == "…5678"
+    assert J.texte("solde 1\u202f234\u202f567 et 1\u00a0500") == "solde ••• et •••"  # espaces insécables
