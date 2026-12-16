@@ -20,6 +20,31 @@ from urllib.parse import urlparse
 SCHEMAS_AUTORISES = {"https", "http", "mailto"}
 
 
+def desactiver_bridage_energetique() -> bool:
+    """Windows 11 bride (« EcoQoS ») les processus sans fenêtre visible : le serveur d'Easy Rappro en est un,
+    l'interface étant dans la fenêtre d'Edge. Mesuré sur un Core Ultra 7 : lecture OCR de 4 pages en 183 s bridé,
+    38 s non bridé. On demande donc à ne pas être bridé (SetProcessInformation, ProcessPowerThrottling).
+    Sans effet et sans erreur hors Windows ou sur une version qui ne le gère pas."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        import ctypes.wintypes as wintypes
+
+        class EtatBridage(ctypes.Structure):
+            _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+
+        k32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
+        k32.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.SetProcessInformation.restype = wintypes.BOOL
+        # Version 1, ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED, StateMask = 0 (pas de bridage).
+        etat = EtatBridage(1, 1, 0)
+        return bool(k32.SetProcessInformation(k32.GetCurrentProcess(), 4, ctypes.byref(etat), ctypes.sizeof(etat)))
+    except Exception:  # API absente (Windows ancien) : on garde le comportement par défaut
+        return False
+
+
 def _premier_plan_windows(titre: str, delai: float = 4.0) -> None:
     """Cherche la fenêtre de l'Explorateur dont le titre est le nom du dossier et la passe au premier plan."""
     import ctypes

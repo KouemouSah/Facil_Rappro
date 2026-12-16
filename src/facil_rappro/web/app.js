@@ -259,6 +259,7 @@ async function suivreTache() {
   if (t.erreur) toast("Analyse : " + t.erreur, "erreur");
   const r = t.resultat || {};
   (r.erreurs || []).forEach((e) => toast(`${e.fichier} : ${e.erreur}`, "erreur"));
+  if ((r.brouillons_anciens || []).length) toast(`${r.brouillons_anciens.length} rapprochement(s) en cours, créé(s) par une version précédente et déjà modifié(s), ont été conservés. Abandonnez-les (✕) pour les refaire avec la version actuelle.`, "erreur");
   (r.orphelins || []).forEach((o) => toast(`${o.fichier} : ${o.cote === "banque" ? "relevé sans extrait comptable correspondant" : "extrait comptable sans relevé correspondant"}`));
   const nouvelles = (r.sessions || []).filter((id) => !(S.avantAnalyse || new Set()).has(id));
   if ((r.sessions || []).length === 1) { location.hash = "#rapprochement/" + r.sessions[0]; return; }

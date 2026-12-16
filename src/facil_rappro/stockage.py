@@ -10,6 +10,7 @@ from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 
+from . import __version__
 from .modeles import Releve, en_json
 from .moteur import Compte, Parametres, Regle, releve_depuis_json
 
@@ -38,6 +39,9 @@ class Stockage:
         self.cx = sqlite3.connect(chemin, check_same_thread=False)
         self.cx.row_factory = sqlite3.Row
         self.cx.executescript(SCHEMA)
+        # Migration : la lecture mise en cache dépend de la version du lecteur (OCR, règles de mise en page).
+        if "version" not in {r["name"] for r in self.cx.execute("PRAGMA table_info(cache)")}:
+            self.cx.execute("ALTER TABLE cache ADD COLUMN version TEXT")
         self.cx.commit()
 
     # ── Paramètres génériques ──
@@ -104,14 +108,18 @@ class Stockage:
 
     # ── Cache des lectures (l'OCR coûte quelques secondes par page) ──
     def cache_lire(self, empreinte: str) -> list[Releve] | None:
+        """Lecture déjà faite de ce fichier, par CETTE version : après une mise à jour, le fichier est relu."""
         with self._verrou:
-            r = self.cx.execute("SELECT releves FROM cache WHERE empreinte=?", (empreinte,)).fetchone()
-        return [releve_depuis_json(x) for x in json.loads(r["releves"])] if r else None
+            r = self.cx.execute("SELECT releves, version FROM cache WHERE empreinte=?", (empreinte,)).fetchone()
+        if not r or r["version"] != __version__:
+            return None
+        return [releve_depuis_json(x) for x in json.loads(r["releves"])]
 
     def cache_ecrire(self, empreinte: str, nom: str, releves: list[Releve]) -> None:
         with self._verrou:
-            self.cx.execute("INSERT OR REPLACE INTO cache VALUES (?, ?, ?, ?)",
-                            (empreinte, nom, json.dumps(en_json(releves)), datetime.now().isoformat(timespec="seconds")))
+            self.cx.execute("INSERT OR REPLACE INTO cache (empreinte, nom, releves, lu_le, version) VALUES (?, ?, ?, ?, ?)",
+                            (empreinte, nom, json.dumps(en_json(releves)), datetime.now().isoformat(timespec="seconds"),
+                             __version__))
             self.cx.commit()
 
     # ── Sessions ──
