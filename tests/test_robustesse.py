@@ -226,3 +226,65 @@ def test_pas_de_pointage_frais_sans_montant_de_frais_connu():
                     [_ligne(1, 7, "ACOMPTE", credit=2000000, cote="compta")], "5000000", "5000000")
     s = nouvelle_session(Compte(devise="XAF"), b, c, Parametres())
     assert s.pointages == []
+
+
+# ── Scans tête-bêche, rognés (fichier pilote 2 sur 3 : 0 ligne bancaire lue avant la 1.2.3) ─────────────────────
+def test_date_rognee_au_bord_du_scan_reprend_la_date_de_valeur():
+    """« /10/2026 » ou « 6/08/2026 » (pour 26/08) : la ligne était perdue ou mal datée ; on garde la date de valeur."""
+    mots = _entete() + [Mot("/10/2026", 50, 132, 110, 148), Mot("VIREMENT GAMMA", 200, 132, 380, 148),
+                        Mot("15/10/2026", 500, 132, 560, 148), Mot("4.000", 680, 132, 720, 148),
+                        Mot("96.000", 972, 132, 1020, 148)] \
+        + [Mot("6/08/2026", 50, 162, 110, 178), Mot("FRAIS TENUE", 200, 162, 380, 178),
+           Mot("25/08/2026", 500, 162, 560, 178), Mot("1.000", 680, 162, 720, 178), Mot("95.000", 972, 162, 1020, 178)]
+    rangs = rangees(mots)
+    lignes, _ = extraire_lignes(rangs, D.detecter_entete(rangs), "banque", 1, "B")
+    assert [(lg.date, lg.debit) for lg in lignes] == [(date(2026, 10, 15), 4000), (date(2026, 8, 25), 1000)]
+    assert all("rognée" in lg.alertes[0] for lg in lignes)
+
+
+def test_date_entiere_inchangee_meme_avec_colonne_valeur():
+    mots = _entete() + _rangee(140, "07/09/2026", "VIREMENT BETA", debit="2.000", solde="95.000")
+    rangs = rangees(mots)
+    (ligne,), _ = extraire_lignes(rangs, D.detecter_entete(rangs), "banque", 1, "B")
+    assert ligne.date == date(2026, 9, 7) and not ligne.alertes
+
+
+def test_page_tete_beche_reconnue_par_son_entete_inverse():
+    a_l_endroit = _entete()
+    miroir = [Mot(m.texte, 1100 - m.x1, m.y0, 1100 - m.x0, m.y1) for m in a_l_endroit]
+    assert not P._a_l_envers(a_l_endroit)
+    assert P._a_l_envers(miroir)
+
+
+def test_page_tete_beche_relue_retournee(monkeypatch):
+    endroit = _entete() + _rangee(140, "07/09/2026", "VIREMENT BETA", debit="2.000", solde="95.000")
+    miroir = [Mot(m.texte, 1100 - m.x1, 1000 - m.y1, 1100 - m.x0, 1000 - m.y0) for m in endroit]
+    rotations = []
+
+    def faux_ocr(page, rotation, memo):
+        rotations.append(rotation)
+        return endroit if rotation == 180 else miroir
+
+    class Page:
+        def get_text(self, *_):
+            return []
+
+    monkeypatch.setattr(P, "_page_couchee", lambda page: False)
+    monkeypatch.setattr(P, "_ocr", faux_ocr)
+    memo: dict = {}
+    mots, _ = P.mots_page(Page(), True, memo)
+    assert rotations == [0, 180] and memo["rotation_page"] == 180 and mots is endroit
+
+
+def test_periode_lue_dans_un_libelle_etendue_aux_operations(tmp_path, monkeypatch):
+    from facil_rappro import importers as I
+
+    r = Releve(cote="banque", fichier="x.pdf", debut=date(2026, 8, 1), fin=date(2026, 8, 31),
+               solde_ouverture=Decimal(100), solde_cloture=Decimal(90))
+    r.lignes = [Ligne(id="B1", cote="banque", date=date(2026, 10, 28), libelle="FRAIS", debit=Decimal(10),
+                      solde=Decimal(90))]
+    monkeypatch.setattr("facil_rappro.importers.pdf.lire_pdf", lambda *a, **k: [r])
+    f = tmp_path / "x.pdf"
+    f.write_bytes(b"%PDF")
+    (lu,) = I.lire_fichier(f, "banque")
+    assert lu.fin == date(2026, 10, 28) and any("Période" in a for a in lu.alertes)

@@ -71,6 +71,27 @@ class Tache:
         self.annulee = False
 
 
+def bilan_sans_rapprochement(fichiers) -> str:
+    """Pourquoi l'analyse n'a produit aucun rapprochement, dit à l'utilisateur (sans montants)."""
+    nature = {"banque": "relevé bancaire", "compta": "extrait comptable"}
+    lus = [f"{f.nom} : " + (", ".join(f"{nature[r.cote]} ({len(r.lignes)} lignes)" for r in f.releves)
+                            or ("illisible" if f.erreur else "aucun tableau d'opérations reconnu"))
+           for f in fichiers]
+    cotes = {r.cote for f in fichiers for r in f.releves}
+    if cotes == {"compta"}:
+        manque = ("Aucun relevé bancaire n'a pu être lu. S'il se trouve dans ce fichier, sa page est sans doute "
+                  "difficile à lire (scan flou, rogné, de travers) : déposez un meilleur scan ou l'export PDF/Excel "
+                  "de la banque.")
+    elif cotes == {"banque"}:
+        manque = "Aucun extrait comptable (grand livre du compte banque) n'a pu être lu : déposez-le."
+    elif not cotes:
+        manque = "Aucun tableau d'opérations n'a été reconnu."
+    else:
+        manque = ("Le relevé et l'extrait lus ne concernent pas le même compte ou la même période : vérifiez les "
+                  "fichiers déposés.")
+    return manque + " Lu : " + " ; ".join(lus) + "."
+
+
 def creer_app(espace: Espace | None = None) -> FastAPI:
     esp = espace or Espace()
     app = FastAPI(title=PRODUIT_COMPLET, version=__version__, docs_url="/api/docs", redoc_url=None)
@@ -253,8 +274,12 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             orphelins = [{"fichier": Path(r.fichier).name, "cote": r.cote} for f in fichiers for r in f.releves
                          if not any(r is b or r is c for b, c in paires)]
             erreurs = [{"fichier": f.nom, "erreur": f.erreur} for f in fichiers if f.erreur]
+            bilan = ""
+            if not crees and fichiers:
+                bilan = bilan_sans_rapprochement(fichiers)
+                JOURNAL.warning("Aucun rapprochement : %s", bilan)
             tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs,
-                              "brouillons_anciens": conserves}
+                              "brouillons_anciens": conserves, "bilan": bilan}
             tache.message = f"{len(crees)} rapprochement(s) prêt(s)"
             JOURNAL.info("Analyse terminée en %.1f s : lecture %.1f s, rapprochement %.2f s, %d rapprochement(s)",
                          time.perf_counter() - t0, t1 - t0, time.perf_counter() - t1, len(crees))

@@ -70,6 +70,11 @@ def lire_fichier(chemin: str | Path, indice: Cote | None = None,
         dates = [ligne.date for ligne in r.lignes if ligne.date]
         if dates and r.debut is None:
             r.debut, r.fin = min(dates), max(dates)
+        elif dates and r.fin is not None and max(dates) > r.fin:
+            # « du … au … » lu dans un libellé (« AGIOS DU 01/08 AU 31/08 ») plutôt que dans l'en-tête, rogné ou
+            # illisible : la période couvre au moins toutes les opérations lues.
+            r.alertes.append("Période lue incomplète : étendue jusqu'à la dernière opération.")
+            r.fin = max(dates)
         journaliser_document(chemin.name, r)
     return releves
 
