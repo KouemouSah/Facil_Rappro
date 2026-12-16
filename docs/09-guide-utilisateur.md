@@ -88,6 +88,11 @@ Sous chaque fichier, l'application indique ce qu'elle a reconnu : type, n° de c
 
 Dès qu'un fichier nouveau est présent, **l'analyse démarre seule**. Une barre de progression indique la page lue. Vous pouvez aussi cliquer sur **▶ Lancer le rapprochement**.
 
+**Annuler ou changer de fichier pendant l'analyse.**
+
+- **✕ Annuler l'analyse**, sous la barre de progression, arrête la lecture à la fin de la page en cours (quelques secondes pour un scan). Rien n'est enregistré pour le fichier interrompu ; l'analyse ne repart pas seule : relancez-la quand vos fichiers sont prêts.
+- **✕ à côté d'un fichier** pendant l'analyse : Easy Rappro arrête d'abord l'analyse, puis retire le fichier. Les autres fichiers non lus, et tout nouveau fichier déposé, sont ensuite analysés automatiquement. C'est la façon de **remplacer un fichier** : retirez-le, puis déposez le bon.
+
 L'application :
 
 1. lit chaque fichier, par OCR local pour les scans ;

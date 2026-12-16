@@ -263,6 +263,7 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | POST | `/api/sessions/{sid}/note` | Commentaire |
 | GET | `/api/sessions/{sid}/apercu.pdf` | Aperçu PDF (fichier temporaire) |
 | POST | `/api/sessions/{sid}/valider` | `{utilisateur?}` → livrables, archivage, `audit.json`, report ; 400 si déjà validé |
+| POST | `/api/analyser/annuler` | Annule l'analyse en cours : arrêt entre deux pages (`AnalyseAnnulee` levée par le suivi de progression), rien n'est mis en cache. `DELETE /api/fichiers` pendant une analyse l'annule et attend son arrêt (90 s au plus) avant de retirer le fichier ; un fichier retiré avant son tour est ignoré |
 | GET | `/api/historique` | Rapprochements validés et leurs livrables |
 | GET | `/api/telecharger?chemin=` | Téléchargement d'un fichier de l'espace |
 | POST | `/api/ouvrir` | `{chemin}` (défaut : racine de l'espace) → ouvre un dossier ou un fichier dans l'Explorateur, ramené au premier plan (`systeme.py`) |
@@ -350,6 +351,7 @@ L'invite `rapprochement` porte des **règles de supervision**. Le modèle suit l
 | `tests/test_moteur.py` | Lecture des montants et des dates, affichage, import CSV/Excel/PDF texte (identique au CSV), rapprochement complet, contrôles, pointage et dépointage manuels, reclassement conservé, sérialisation aller-retour, report des suspens, OCR d'un relevé scanné fictif |
 | `tests/test_api.py` | Espace créé automatiquement, parcours complet par l'API, report vers la période suivante, sécurité (hôte, chemins), interface servie |
 | `tests/test_mcp.py` | Outils MCP : résultat attendu et **absence de fuite** |
+| `tests/test_annulation.py` | Annuler une analyse (arrêt à la page suivante, rien en cache, relance possible), retirer le fichier en cours de lecture, fichier retiré avant son tour ignoré |
 | `tests/test_performance_lecture.py` | Une passe OCR par page couchée quand le sens est connu, une seule par page droite, pages à ignorer malgré l'OCR, PDF refermé et journal des durées, retrait d'un fichier verrouillé (409) |
 | `tests/test_robustesse.py` | Défauts relevés sur un cas réel, reproduits sur données fictives : date « 07109/2026 », en-tête « Gredit », pied de page, page sans en-tête, montants illisibles consécutifs, suspens d'ouverture (saisi, absent, détaillé, centimes), commission jumelle, paiement débité frais compris |
 | `tests/test_donnees_reelles.py` | Pièces réelles (`datas/`, non versionné), un cas par `datas/attendu_*.json` : nombres de lignes, soldes d'ouverture et de clôture, correspondances, écritures, solde rapproché et écart résiduel identiques au rapprochement du comptable, C3/C4/C3b/C4b/C5 conformes. Ignoré en CI. |
