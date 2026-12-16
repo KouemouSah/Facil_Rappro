@@ -256,6 +256,25 @@ def _colonne_texte(m: Mot, entete: EnTete) -> str:
     return _plus_proche(m.xc, entete, set(cles)) or "libelle"
 
 
+# Date d'opération rognée par le bord du scan : « /10/2026 », « V10/2026 », « 6/08/2026 » (pour 26/08).
+RE_DATE_TRONQUEE = re.compile(r"\D{0,2}\d?[/.\-]?\d{1,2}[/.\-]\d{4}")
+RE_DATE_ENTIERE = re.compile(r"\d{2}[/.\-]\d{2}[/.\-]\d{2,4}")
+
+
+def _date_tronquee(mots: list[Mot], entete: EnTete) -> Mot | None:
+    """Mot de la colonne Date qui ressemble à une date amputée de ses premiers caractères. N'a de sens que si le
+    tableau a une colonne Date de valeur, qui fournit alors la date de remplacement."""
+    if "date_valeur" not in entete.colonnes:
+        return None
+    x_date, x_val = entete.centre("date"), entete.centre("date_valeur")
+    for m in mots:
+        t = m.texte.strip()
+        if abs(m.xc - x_date) < abs(m.xc - x_val) and RE_DATE_TRONQUEE.fullmatch(t) \
+                and not RE_DATE_ENTIERE.fullmatch(t):
+            return m
+    return None
+
+
 def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: int, prefixe: str,
                     depart: int = 0) -> tuple[list[Ligne], dict]:
     lignes: list[Ligne] = []
@@ -282,8 +301,11 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
         textes: dict[str, list[str]] = {}
         dates: list = []
         conf = []
+        candidat = _date_tronquee(mots, entete)
         for m in mots:
             conf.append(m.conf)
+            if m is candidat and not lire_date(m.texte):
+                continue  # « /10/2026 » : fragment de date, pas du libellé
             if re.fullmatch(r"\s*\d{1,2}[/.\-]\d{1,2}[/.\-]\d{2,4}\s*", m.texte) and \
                     _plus_proche(m.xc, entete, set(entete.colonnes)) in ("date", "date_valeur", None):
                 dates.append((m.xc, lire_date(m.texte)))
@@ -305,7 +327,13 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
             textes.setdefault(_colonne_texte(m, entete), []).append(m.texte)
         libelle = " ".join(textes.get("libelle", []))
         n = norm(texte_rangee)
-        if not dates_col:
+        tronquee = candidat
+        if tronquee is not None:
+            x_val = entete.centre("date_valeur")
+            valeurs = [d for x, d in dates if d and abs(x - x_val) < abs(x - x_date)]
+            if not valeurs or not ({"debit", "credit", "montant"} & montants.keys()):
+                tronquee = None
+        if not dates_col and tronquee is None:
             # Rangée sans date d'opération : solde d'ouverture / clôture, totaux ou suite de libellé.
             if RE_TOTAL.match(compact(n)) or "total" in n:
                 # Les totaux sont souvent décalés : on lit les montants de gauche à droite (débit, crédit, solde).
@@ -327,10 +355,17 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
             elif lignes and libelle and not montants and not fige and len(libelle) > 3 and \
                     (y_prec is None or y - y_prec <= 2.2 * (median(pas) if pas else 3 * max(m.h for m in rangee))):
                 lignes[-1].libelle = (lignes[-1].libelle + " " + libelle).strip()
+            elif {"debit", "credit", "montant"} & montants.keys() and not fige:
+                # Une rangée chiffrée qu'on ne sait pas interpréter n'est jamais écartée en silence.
+                info.setdefault("non_lues", []).append(texte_rangee.strip())
             continue
         dates.sort()
         d_op = dates[0][1] if dates else None
         d_val = dates[1][1] if len(dates) > 1 else None
+        alertes = []
+        if tronquee is not None:
+            d_op = d_val = valeurs[0]
+            alertes.append("date d'opération rognée au scan : date de valeur retenue")
         if RE_SOLDE.match(compact(libelle)) and not ({"debit", "credit", "montant"} & montants.keys()):
             solde = _solde(montants, cote)
             if solde is not None:
@@ -352,6 +387,7 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
             libelle=libelle.strip(), debit=abs(debit), credit=abs(credit),
             reference=" ".join(textes.get("reference", [])), piece=" ".join(textes.get("piece", [])),
             solde=_solde(montants, cote), confiance=round(min(conf) if conf else 1.0, 2), page=page,
+            alertes=alertes,
         )
         lignes.append(ligne)
         if y_prec is not None:

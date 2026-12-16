@@ -18,7 +18,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import EDITEUR, PRODUIT_COMPLET, __version__, mises_a_jour, rapports, systeme
@@ -29,9 +29,12 @@ from .moteur import (
     REGLES_DEFAUT,
     Compte,
     Regle,
+    ajouter_ligne,
     controles,
     depointer,
     etat,
+    modifier_ligne,
+    modifier_soldes,
     nouvelle_session,
     pointer_manuellement,
     reclasser,
@@ -39,6 +42,7 @@ from .moteur import (
     report_ouverture,
     session_depuis_json,
     session_en_json,
+    supprimer_ligne,
     suspens_pour_suite,
     vue_complete,
 )
@@ -69,6 +73,27 @@ class Tache:
         self.termine_le = ""
         self.resultat: dict = {}
         self.annulee = False
+
+
+def bilan_sans_rapprochement(fichiers) -> str:
+    """Pourquoi l'analyse n'a produit aucun rapprochement, dit à l'utilisateur (sans montants)."""
+    nature = {"banque": "relevé bancaire", "compta": "extrait comptable"}
+    lus = [f"{f.nom} : " + (", ".join(f"{nature[r.cote]} ({len(r.lignes)} lignes)" for r in f.releves)
+                            or ("illisible" if f.erreur else "aucun tableau d'opérations reconnu"))
+           for f in fichiers]
+    cotes = {r.cote for f in fichiers for r in f.releves}
+    if cotes == {"compta"}:
+        manque = ("Aucun relevé bancaire n'a pu être lu. S'il se trouve dans ce fichier, sa page est sans doute "
+                  "difficile à lire (scan flou, rogné, de travers) : déposez un meilleur scan ou l'export PDF/Excel "
+                  "de la banque.")
+    elif cotes == {"banque"}:
+        manque = "Aucun extrait comptable (grand livre du compte banque) n'a pu être lu : déposez-le."
+    elif not cotes:
+        manque = "Aucun tableau d'opérations n'a été reconnu."
+    else:
+        manque = ("Le relevé et l'extrait lus ne concernent pas le même compte ou la même période : vérifiez les "
+                  "fichiers déposés.")
+    return manque + " Lu : " + " ; ".join(lus) + "."
 
 
 def creer_app(espace: Espace | None = None) -> FastAPI:
@@ -145,7 +170,9 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
                 "modifie": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes"),
                 "lu": rel is not None,
                 "documents": [{"cote": r.cote, "compte": r.numero_compte, "debut": en_json(r.debut), "fin": en_json(r.fin),
-                               "lignes": len(r.lignes), "methode": r.methode} for r in (rel or [])],
+                               "lignes": len(r.lignes), "methode": r.methode, "alertes": r.alertes,
+                               "a_verifier": sum(1 for x in r.lignes if x.alertes and not x.verifiee),
+                               "notes": r.notes} for r in (rel or [])],
             })
         brouillons = esp.stockage.sessions("brouillon")
         return {
@@ -253,8 +280,12 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
             orphelins = [{"fichier": Path(r.fichier).name, "cote": r.cote} for f in fichiers for r in f.releves
                          if not any(r is b or r is c for b, c in paires)]
             erreurs = [{"fichier": f.nom, "erreur": f.erreur} for f in fichiers if f.erreur]
+            bilan = ""
+            if not crees and fichiers:
+                bilan = bilan_sans_rapprochement(fichiers)
+                JOURNAL.warning("Aucun rapprochement : %s", bilan)
             tache.resultat = {"sessions": crees, "orphelins": orphelins, "erreurs": erreurs,
-                              "brouillons_anciens": conserves}
+                              "brouillons_anciens": conserves, "bilan": bilan}
             tache.message = f"{len(crees)} rapprochement(s) prêt(s)"
             JOURNAL.info("Analyse terminée en %.1f s : lecture %.1f s, rapprochement %.2f s, %d rapprochement(s)",
                          time.perf_counter() - t0, t1 - t0, time.perf_counter() - t1, len(crees))
@@ -356,10 +387,72 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
 
     @app.delete("/api/sessions/{sid}/pointages/{pid}")
     def api_depointer(sid: str, pid: str):
+        """`pid` : identifiant du pointage ou son code de lettrage (AA, AB…)."""
         s, _ = charger(sid, modification=True)
-        depointer(s, pid, esp.stockage.parametres())
+        try:
+            depointer(s, pid, esp.stockage.parametres())
+        except ValueError as e:
+            raise HTTPException(404, str(e)) from e
         sauver(s)
         return vue(s)
+
+    def corriger(sid: str, action):
+        s, _ = charger(sid, modification=True)
+        try:
+            action(s, esp.stockage.parametres())
+        except (ValueError, KeyError) as e:
+            raise HTTPException(400, str(e)) from e
+        sauver(s)
+        return vue(s)
+
+    @app.put("/api/sessions/{sid}/lignes/{lid}")
+    def api_modifier_ligne(sid: str, lid: str, corps: dict = Body(...)):
+        """Corrige une ligne mal lue (date, libellé, débit, crédit…) ou la confirme telle quelle ({})."""
+        return corriger(sid, lambda s, p: modifier_ligne(s, lid, corps, p))
+
+    @app.post("/api/sessions/{sid}/lignes")
+    def api_ajouter_ligne(sid: str, corps: dict = Body(...)):
+        return corriger(sid, lambda s, p: ajouter_ligne(s, corps.get("cote", ""), corps, p))
+
+    @app.delete("/api/sessions/{sid}/lignes/{lid}")
+    def api_supprimer_ligne(sid: str, lid: str):
+        return corriger(sid, lambda s, p: supprimer_ligne(s, lid, p))
+
+    @app.put("/api/sessions/{sid}/soldes")
+    def api_soldes(sid: str, corps: dict = Body(...)):
+        return corriger(sid, lambda s, p: modifier_soldes(s, corps.get("cote", ""), corps))
+
+    @app.get("/api/sessions/{sid}/page")
+    def api_page(sid: str, cote: str, page: int):
+        """Image d'une page de la pièce, à l'endroit, pour vérifier une ligne lue. Seules les pièces de ce
+        rapprochement sont servies (aucun chemin fourni par le navigateur)."""
+        s, _ = charger(sid)
+        if cote not in ("banque", "compta"):
+            raise HTTPException(400, "Côté inconnu")
+        doc = s.banque if cote == "banque" else s.compta
+        chemin = trouver_piece(doc.fichier)
+        if chemin is None or chemin.suffix.lower() != ".pdf":
+            raise HTTPException(404, "Pièce introuvable : elle a été déplacée ou supprimée.")
+        import pymupdf
+
+        with pymupdf.open(chemin) as pdf:
+            if not 1 <= page <= len(pdf):
+                raise HTTPException(404, "Page introuvable")
+            rot = int(doc.rotations.get(str(page), 0))
+            m = pymupdf.Matrix(110 / 72, 110 / 72)
+            pix = pdf[page - 1].get_pixmap(matrix=m.prerotate(rot) if rot else m)
+            return Response(pix.tobytes("png"), media_type="image/png", headers={"Cache-Control": "max-age=600"})
+
+    def trouver_piece(fichier: str) -> Path | None:
+        """La pièce à son emplacement d'origine, ou rangée depuis (même nom) dans l'espace de travail."""
+        p = Path(fichier)
+        if p.is_file():
+            return p
+        for d in (esp.dossier_banque, esp.dossier_compta, esp.racine / "2_TRAITES"):
+            trouve = next((x for x in d.rglob(p.name) if x.is_file()), None) if d.is_dir() else None
+            if trouve:
+                return trouve
+        return None
 
     @app.post("/api/sessions/{sid}/classer")
     def api_classer(sid: str, corps: dict = Body(...)):

@@ -136,14 +136,16 @@ flowchart LR
 
 ### 4.1 `ci.yml` — intégration continue
 
-Déclencheurs : toute `pull_request`, et `push` sur `main` et `develop`. Permissions : `contents: read`. Concurrence : une exécution par référence, la précédente est annulée.
+Déclencheurs : toute `pull_request`, et `push` sur `main` seulement (depuis la 1.2.3 : une PR fusionnée dans `develop` a déjà été testée, elle n'est pas retestée). Permissions : `contents: read`. Concurrence : une exécution par référence, la précédente est annulée.
+
+**Sobriété (1.2.3).** Le job *Code modifié ?* saute les tests d'une PR qui ne touche que la documentation (`docs/`, `mkdocs*.yml`, fichiers `.md` de la racine). Les tests Windows ne tournent que pour une version (PR vers `main`, `push` sur `main`) ; les PR de fonctionnalité vers `develop` sont testées sous Ubuntu. CodeQL tourne sur les PR vers `main`, sur `main` et chaque semaine. Les deux contrôles exigés par la protection des branches (données confidentielles, secrets) tournent toujours. Le dépôt étant public, les minutes Actions sur exécuteurs standard ne sont pas décomptées : le gain porte sur le temps d'attente. Les artefacts de couverture sont conservés 7 jours.
 
 | Job (nom affiché) | Rôle | Détail |
 |---|---|---|
 | **Garde données confidentielles** | Bloquer toute pièce réelle | `git ls-files` filtré sur `\.(pdf|xlsx?|csv|ofx|qif|mt940|sta)$`, en excluant `tests/fixtures/`. Échec si un fichier est trouvé. |
 | **Détection de secrets** | Bloquer tout secret | `gitleaks/gitleaks-action@v2` sur l'historique complet |
 | **Lint** | Qualité du code | `ruff check` (règles E, F, W, I, B, UP, SIM ; lignes de 110 caractères) et `ruff format --check` |
-| **Tests** | Non-régression | Matrice `ubuntu-latest` × `windows-latest`, Python 3.12 ; `pip install -e .[dev,ocr,mcp]` ; `pytest -m "not e2e and not donnees_reelles" --cov=facil_rappro --cov-report=xml` ; rapport de couverture en artefact. Les tests OCR tournent sur les fixtures scannées **fictives**. |
+| **Tests** | Non-régression | `ubuntu-latest` (plus `windows-latest` pour une version), Python 3.12 ; `pip install -e .[dev,ocr,mcp]` ; `pytest -m "not e2e and not donnees_reelles" --cov=facil_rappro --cov-report=xml` ; rapport de couverture en artefact. Les tests OCR tournent sur les fixtures scannées **fictives**. |
 | *E2E (optionnel)* | Parcours de l'interface | `playwright install chromium`, puis `pytest -m e2e` : il lance l'application réelle sur un espace temporaire |
 
 Les tests marqués `donnees_reelles` sont **ignorés automatiquement** en CI, car le dossier `datas/` est absent.
