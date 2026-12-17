@@ -675,7 +675,7 @@ def verifications(s: Session, p: Parametres, f=None) -> list[dict]:
                         "(Pointage, sélection multiple)."})
     for pt in s.pointages:
         if pt.mode == "frais_global":
-            out.insert(0, {"type": "info", "banque": list(pt.banque), "compta": list(pt.compta),
+            out.insert(0, {"type": "info", "banque": list(pt.banque), "compta": list(pt.compta), "code": pt.code,
                            "titre": f"Écriture globale de frais reconnue ({pt.code})",
                            "explication": pt.motif + ". Dépointez l'ensemble si ce n'est pas le cas."})
     # Opérations non identifiées.

@@ -248,3 +248,16 @@ tr.sous-total td { background: var(--surface-2); font-weight: 600; font-size: 12
 .apercu-cadre { position: relative; flex: 1; min-height: 300px; border: 1px solid var(--filet); border-radius: 10px; overflow: hidden; background: var(--surface-2); }
 .apercu-cadre iframe { width: 100%; height: 100%; border: 0; display: block; }
 .apercu-attente { position: absolute; inset: 0; display: grid; place-items: center; color: var(--texte-2); }
+/* Sélecteur de rapprochements (en-tête) */
+.bandeau-actions { display: flex; gap: 8px; align-items: center; }
+.selecteur { position: relative; }
+.sel-panneau { position: absolute; right: 0; top: calc(100% + 6px); width: min(480px, 92vw); max-height: 70vh; overflow: auto; z-index: 40;
+  background: var(--surface); border: 1px solid var(--filet); border-radius: 12px; box-shadow: var(--ombre); padding: 8px; }
+.sel-panneau input { width: 100%; margin-bottom: 6px; }
+.sel-titre { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--texte-2); padding: 8px 8px 4px; }
+.sel-item { display: flex; justify-content: space-between; gap: 10px; align-items: center; width: 100%; text-align: left; padding: 8px 10px;
+  border: 0; border-radius: 8px; background: none; color: var(--texte); cursor: pointer; font: inherit; }
+.sel-item:hover, .sel-item:focus-visible { background: var(--surface-2); outline: none; }
+.sel-item.actif { background: var(--accent-doux); }
+.sel-vide { padding: 4px 10px 8px; }
+.sel-pied { display: flex; justify-content: space-between; border-top: 1px solid var(--filet); margin-top: 6px; padding: 8px 10px 2px; font-size: 13px; }

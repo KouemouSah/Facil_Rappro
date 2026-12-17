@@ -308,6 +308,7 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | POST | `/api/sessions/{sid}/valider` | `{utilisateur?}` → livrables, archivage, `audit.json`, report ; 400 si déjà validé |
 | POST | `/api/analyser/annuler` | Annule l'analyse en cours : arrêt entre deux pages (`AnalyseAnnulee` levée par le suivi de progression), rien n'est mis en cache. `DELETE /api/fichiers` pendant une analyse l'annule et attend son arrêt (90 s au plus) avant de retirer le fichier ; un fichier retiré avant son tour est ignoré |
 | GET | `/api/historique` | Rapprochements validés et leurs livrables |
+| GET | `/api/rapprochements` | Sélecteur de l'en-tête : brouillons (avec `statut_ecart`, `ecart`, `a_traiter`, `devise`, calculés par `etat`) puis les 8 derniers validés |
 | GET | `/api/telecharger?chemin=` | Téléchargement d'un fichier de l'espace |
 | POST | `/api/ouvrir` | `{chemin}` (défaut : racine de l'espace) → ouvre un dossier ou un fichier dans l'Explorateur, ramené au premier plan (`systeme.py`) |
 | POST | `/api/ouvrir-lien` | `{url}` → ouvre un lien externe (`https`, `http`, `mailto` uniquement ; 400 sinon) dans le navigateur par défaut |

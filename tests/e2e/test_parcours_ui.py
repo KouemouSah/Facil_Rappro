@@ -69,8 +69,16 @@ def test_parcours_utilisateur(page, url):
     page.wait_for_selector(".statut-bandeau")
     assert "Équilibré" in page.inner_text(".kpi-val + .badge, .badge.ok")
 
+    # Sélecteur de rapprochements dans l'en-tête, disponible depuis toutes les pages.
+    page.click("#sel-ouvrir")
+    page.wait_for_selector(".sel-item.actif")
+    page.keyboard.press("Escape")
     page.click("[data-onglet=ecarts]")
     page.wait_for_selector("text=D'où vient l'écart ?")
+    if page.locator("[data-aller]").count():  # « Voir » ouvre l'onglet concerné
+        page.locator("[data-aller]").first.click()
+        page.wait_for_selector(".onglet.actif:not([data-onglet=ecarts])")
+        page.click("[data-onglet=ecarts]")
     page.click("[data-fe='cote:compta']")
     assert page.locator("tr", has_text="ORDRE INCONNU").count() == 0  # opération bancaire filtrée
     page.click("[data-fe='cote:tout']")

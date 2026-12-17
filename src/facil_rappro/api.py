@@ -575,6 +575,25 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         return {"dossier": str(dossier), "produits": produits, "sources": sources}
 
     # ── Historique et fichiers produits ──
+    @app.get("/api/rapprochements")
+    def rapprochements():
+        """Sélecteur rapide (en-tête de toutes les pages) : brouillons avec leur état, puis derniers validés."""
+        p = esp.stockage.parametres()
+        out = []
+        for x in esp.stockage.sessions("brouillon") + esp.stockage.sessions("valide")[:8]:
+            d = esp.stockage.session(x["id"]) or {}
+            try:
+                s = session_depuis_json(d)
+                e = etat(s, p)
+                resume = {"statut_ecart": e["statut"], "ecart": en_json(e["ecart"]),
+                          "a_traiter": e["nb_non_pointees_banque"] + e["nb_non_pointees_compta"],
+                          "devise": s.compte.devise or s.banque.devise}
+            except Exception:  # brouillon illisible : on le liste quand même, sans résumé
+                resume = {}
+            out.append({"id": x["id"], "statut": x["statut"], "intitule": x["intitule"], "debut": x["debut"],
+                        "fin": x["fin"], "valide_le": x["valide_le"], **resume})
+        return out
+
     @app.get("/api/historique")
     def historique():
         out = []
