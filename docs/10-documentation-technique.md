@@ -190,6 +190,10 @@ Les étapes clés :
 
 4e. **Notes de lecture.** Chaque document porte `notes` (pages ignorées et pourquoi, pages sans opération, relectures) et `rotations` (rotation appliquée par page, réutilisée pour afficher la page à l'endroit).
 
+4i. **Ligne « à vérifier » (1.2.5).** `Ligne.a_verifier` n'est vrai que si une alerte porte sur le montant ; les alertes de date (`ALERTES_DE_DATE`) font une « date déduite » (`Ligne.date_deduite`), information sans effet sur C3c/C4c. `reconstituer_date` reprend le chiffre des unités du jour visible (« 6/08/2026 ») et choisit le jour le plus proche de la date de valeur (10 jours au plus). Sur les dossiers réels de référence : 76 lignes « à vérifier » avant, 2 après (les deux dont le montant a été corrigé par le solde).
+
+4j. **Versions conservées (1.2.5).** Quand les exemplaires d'un document diffèrent, `un_seul_exemplaire` les garde tous dans `Releve.exemplaires` (lignes sérialisées, soldes, totaux, pages) avec `exemplaire_retenu`, pour `changer_exemplaire`.
+
 4b. **Scan rogné (1.2.3).** Quand le bord du scan ampute la date d'opération (« /10/2026 », « 6/08/2026 » pour 26/08), la ligne était perdue ou mal datée. Si le tableau a une colonne Date de valeur, `_date_tronquee` retient la date de valeur, et la ligne porte l'alerte « date d'opération rognée au scan ». Une date entière (deux chiffres pour le jour) n'est jamais remplacée. La période « du … au … » peut aussi être lue dans un libellé (« AGIOS DU 01/08 AU 31/08 ») quand l'en-tête est rogné : `lire_fichier` l'étend alors jusqu'à la dernière opération lue, avec une alerte.
 
 5. **Documents multiples.** Les pages sont regroupées par nature. Une page sans en-tête reprend les colonnes de la précédente, mais pas son ordonnée : la lecture part du « report de solde » s'il existe, sinon du haut de la page. Avant, une première opération située plus haut que l'en-tête de la page 1 était perdue. Les pages d'états déjà établis sont ignorées (`page_ignoree`, tolérante aux confusions d'OCR : « RAPPR0CHEMENT »). Le PDF est toujours refermé après lecture : sous Windows, un fichier resté ouvert ne pouvait plus être retiré (`WinError 32`), et `DELETE /api/fichiers` renvoie désormais 409 avec un message clair si le fichier est ouvert ailleurs.
@@ -268,6 +272,8 @@ où `incohérence(doc) = clôture lue − (ouverture lue + Σ flux des lignes pr
 
 Si elle la trouve, elle crée les pointages `frais` des quasi-correspondances retenues, puis un pointage `frais_global` (`couvre` = ces pointages `frais`) : `ecarts_frais` ignore les frais couverts, les lignes de frais ne sont plus proposées en écritures, et `analyse_ecart` compense l'écart du `frais_global` par celui des frais couverts. Une égalité au centime est une preuve aussi forte qu'un pointage au montant exact ; sinon, rien n'est automatique. Sur un dossier réel (hors dépôt), l'écriture « agios + frais » du comptable valait exactement 14 lignes de frais plus 4 frais retenus dans des virements : le rapprochement est complet, sans écriture proposée en double.
 
+**Chaînage des périodes (1.2.5).** À la validation, `chainer_suivant` cherche le brouillon du même compte dont la période commence après celle validée (le plus proche) et lui applique `rattacher_precedent` : reports `R*` retirés puis réinsérés depuis le report validé, écart d'ouverture recalculé, pointage relancé, trace. Sans cela, le résultat dépendait de l'ordre de travail.
+
 `verifications()` liste ce qui ne change pas l'écart mais fausserait les écritures :
 - quasi-correspondances (même sens, ≤ 3 %, ≤ 7 jours), avec proposition « Pointer avec frais » si la banque a débité plus ;
 - écriture comptable globale de frais (agios, frais, commissions) dont le montant est entre la moitié et le double des frais bancaires proposés ;
@@ -297,6 +303,9 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | PUT | `/api/sessions/{sid}/lignes/{lid}` | Correction d'une ligne lue (`date`, `date_valeur`, `libelle`, `piece`, `reference`, `debit`, `credit`) ; `{}` la confirme (`verifiee`). Montant ou date changés : lettrage défait puis pointage relancé. 400 si valeur illisible ou débit et crédit à la fois |
 | POST | `/api/sessions/{sid}/lignes` | `{cote, date, debit|credit, …}` → ligne ajoutée à la main (`MB1`, `MC1`…), pointage relancé |
 | DELETE | `/api/sessions/{sid}/lignes/{lid}` | Suppression d'une ligne lue par erreur ; valeurs tracées dans le journal |
+| POST | `/api/sessions/{sid}/lignes/confirmer` | `{ids}` → confirmation en lot (`confirmer_lignes`, une trace « lignes confirmées ») |
+| POST | `/api/sessions/{sid}/exemplaire` | `{cote, index}` → rapprocher une autre version du document (`changer_exemplaire`) : lignes, soldes (recalculés par `reparer_par_solde` s'ils ne sont pas imprimés) et totaux de cette version ; pointages et classements de ce côté refaits ; trace « exemplaire changé » |
+| GET | `/api/nouveautes` | Nouveautés de la version installée (`nouveautes.py`) et si elles ont été vues ; `POST /api/nouveautes/vues` les marque vues |
 | PUT | `/api/sessions/{sid}/soldes` | `{cote, solde_ouverture?, solde_cloture?}` → soldes mal lus |
 | GET | `/api/sessions/{sid}/page?cote=&page=` | Image PNG (110 dpi) de la page de la pièce, tournée comme à la lecture (`Releve.rotations`). Seules les pièces du rapprochement sont servies, retrouvées par leur nom dans l'espace si elles ont été rangées ; 404 sinon |
 | POST | `/api/sessions/{sid}/classer` | `{ligne | lignes, categorie?, compte?, libelle?, action?, memoriser?}` |
