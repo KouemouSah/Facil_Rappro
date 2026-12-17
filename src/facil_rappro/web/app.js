@@ -143,6 +143,9 @@ function connexionPerdue() {
   b.hidden = false;
   $("#reessayer").addEventListener("click", reessayer);
 }
+// Les rafraîchissements de fond (dossiers, suggestions, suivi d'analyse) échouent pendant une coupure : le bandeau
+// l'explique déjà, ces échecs attendus ne doivent pas remonter comme erreurs non traitées.
+window.addEventListener("unhandledrejection", (e) => { if (/Connexion perdue/.test(e.reason?.message || "")) e.preventDefault(); });
 function connexionRetrouvee() { const b = $("#connexion"); if (b && !b.hidden) { b.hidden = true; b.innerHTML = ""; } }
 async function reessayer() {
   try {
@@ -161,7 +164,10 @@ async function reessayer() {
 /* ── Navigation ──────────────────────────────────────────────────────────── */
 async function route() {
   fermerModale(); // une modale ne survit pas à un changement de vue
-  const [vue, id] = (location.hash.slice(1) || "accueil").split("/");
+  const [vue, brut] = (location.hash.slice(1) || "accueil").split("/");
+  // L'identifiant vient de l'adresse : même règle que le serveur, puis encodé avant d'entrer dans une URL d'API.
+  const id = brut && /^[0-9a-z]{4,32}$/.test(brut) ? encodeURIComponent(brut) : "";
+  if (brut && !id) { location.hash = "#accueil"; return; }
   $$(".nav-lien").forEach((a) => a.classList.toggle("actif", a.dataset.vue === vue));
   clearInterval(S.sondage);
   try {
@@ -302,8 +308,8 @@ async function vueAccueil() {
   // Automatique : de nouveaux fichiers non lus déclenchent l'analyse sans clic.
   const nonLus = info.fichiers.some((f) => !f.lu);
   if (!enCours && nonLus && !S.autoLance && !DEMO) { S.autoLance = true; return lancerAnalyse(); }
-  if (enCours) { S.sondage = setInterval(suivreTache, 1200); }
-  else { S.sondage = setInterval(surveillerDossiers, 5000); }
+  if (enCours) { S.sondage = setInterval(() => suivreTache().catch(() => {}), 1200); }
+  else { S.sondage = setInterval(() => surveillerDossiers().catch(() => {}), 5000); }
 }
 
 async function deposer(cote, fichiers) {
@@ -425,7 +431,7 @@ function rendreSession() {
 async function majVue(promesse, msg) {
   const v = await action(() => promesse, msg);
   if (v && v.session) { S.vue = v; rendreSession(); }
-  chargerSuggestions();
+  chargerSuggestions().catch(() => {});
 }
 
 function ongletSynthese() {

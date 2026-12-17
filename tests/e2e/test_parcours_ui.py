@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 pytestmark = pytest.mark.e2e
 FIX = Path(__file__).parent.parent / "fixtures"
@@ -112,7 +113,11 @@ def test_parcours_utilisateur(page, url):
     page.click("#actualiser")
     page.wait_for_selector("#connexion:not([hidden])")
     page.unroute("**/api/**")
-    page.click("#reessayer")
+    # Le premier rafraîchissement réussi retire le bandeau de lui-même ; sinon, « Réessayer » le fait.
+    try:
+        page.click("#reessayer", timeout=3000)
+    except PlaywrightTimeout:
+        pass
     page.wait_for_selector("#connexion", state="hidden")
     page.wait_for_selector(".onglets")
 
