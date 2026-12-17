@@ -161,8 +161,69 @@ async function reessayer() {
   }
 }
 
+/* ── Sélecteur de rapprochements (en-tête de toutes les pages) ───────────────
+   Passer d'un dossier à l'autre en un clic, sans repasser par le tableau de bord. */
+const resumeRappro = (x) => {
+  if (!x.statut_ecart) return "";
+  if (x.statut_ecart === "ecart") return `<span class="badge alerte">Écart ${fmt(x.ecart, 2)}</span>`;
+  return `<span class="badge ok">${x.statut_ecart === "equilibre" ? "Équilibré" : "Arrondi"}</span>${x.a_traiter ? ` <span class="badge">${x.a_traiter} à traiter</span>` : ""}`;
+};
+async function majSelecteur() {
+  const zone = $("#selecteur");
+  if (!zone || DEMO) return;
+  try { S.rappros = await api("GET", "/api/rapprochements"); } catch (_) { return; }
+  const enCours = S.rappros.filter((x) => x.statut !== "valide");
+  zone.innerHTML = `<button class="btn btn-petit" id="sel-ouvrir" type="button" aria-haspopup="true" aria-expanded="false" title="Ouvrir un autre rapprochement">⇄ Rapprochements <span class="badge">${enCours.length}</span> ▾</button>
+    <div class="sel-panneau" id="sel-panneau" hidden role="menu"></div>`;
+  $("#sel-ouvrir").addEventListener("click", (ev) => { ev.stopPropagation(); basculerSelecteur(); });
+  majNavRappro();
+}
+function basculerSelecteur(forcer) {
+  const pan = $("#sel-panneau"), bouton = $("#sel-ouvrir");
+  if (!pan) return;
+  const ouvrir = forcer ?? pan.hidden;
+  pan.hidden = !ouvrir;
+  bouton.setAttribute("aria-expanded", String(ouvrir));
+  if (!ouvrir) return;
+  const item = (x) => `<button class="sel-item ${x.id === S.sid && location.hash.startsWith("#rapprochement/") ? "actif" : ""}" data-rappro="${esc(x.id)}" type="button" role="menuitem">
+      <span><b>${esc(x.intitule || "Compte")}</b><span class="muet petit"> · ${fdate(x.debut)} → ${fdate(x.fin)}</span></span>
+      <span>${x.statut === "valide" ? `<span class="badge ok">Validé le ${fdate(x.valide_le)}</span>` : resumeRappro(x)}</span></button>`;
+  const rendre = (q) => {
+    const t = sansAccent(q || "");
+    const garde = (x) => !t || sansAccent(`${x.intitule} ${fdate(x.debut)} ${fdate(x.fin)}`).includes(t);
+    const enCours = S.rappros.filter((x) => x.statut !== "valide" && garde(x));
+    const valides = S.rappros.filter((x) => x.statut === "valide" && garde(x));
+    $("#sel-liste").innerHTML = `<div class="sel-titre">En cours (${enCours.length})</div>${enCours.map(item).join("") || `<div class="muet petit sel-vide">Aucun rapprochement en cours.</div>`}
+      ${valides.length ? `<div class="sel-titre">Validés récemment</div>${valides.map(item).join("")}` : ""}`;
+    $$("[data-rappro]", $("#sel-liste")).forEach((b) => b.addEventListener("click", () => { basculerSelecteur(false); location.hash = "#rapprochement/" + b.dataset.rappro; }));
+  };
+  pan.innerHTML = `${S.rappros.length > 5 ? `<input id="sel-q" type="search" placeholder="Filtrer : compte, période…" aria-label="Filtrer les rapprochements">` : ""}
+    <div id="sel-liste"></div>
+    <div class="sel-pied"><a href="#accueil">+ Nouveau rapprochement</a><a href="#historique">Tout l'historique</a></div>`;
+  rendre("");
+  $("#sel-q")?.addEventListener("input", (e) => rendre(e.target.value));
+  ($("#sel-q") || $(".sel-item", pan))?.focus();
+  $$(".sel-pied a", pan).forEach((a) => a.addEventListener("click", () => basculerSelecteur(false)));
+}
+document.addEventListener("click", (e) => { if (!e.target.closest?.("#selecteur")) basculerSelecteur(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") basculerSelecteur(false); });
+/* Dans un rapprochement : précédent / suivant parmi les rapprochements en cours. */
+function majNavRappro() {
+  const zone = $("#nav-rappro");
+  if (!zone || !S.rappros) return;
+  const enCours = S.rappros.filter((x) => x.statut !== "valide");
+  const i = enCours.findIndex((x) => x.id === S.sid);
+  if (enCours.length < 2 || i < 0) { zone.innerHTML = ""; return; }
+  const prec = enCours[(i - 1 + enCours.length) % enCours.length], suiv = enCours[(i + 1) % enCours.length];
+  zone.innerHTML = `<button class="btn btn-petit" data-nav="${esc(prec.id)}" type="button" title="Précédent : ${esc(prec.intitule)} ${fdate(prec.debut)} → ${fdate(prec.fin)}">◀</button>
+    <span class="muet petit">${i + 1} / ${enCours.length}</span>
+    <button class="btn btn-petit" data-nav="${esc(suiv.id)}" type="button" title="Suivant : ${esc(suiv.intitule)} ${fdate(suiv.debut)} → ${fdate(suiv.fin)}">▶</button>`;
+  $$("[data-nav]", zone).forEach((b) => b.addEventListener("click", () => { location.hash = "#rapprochement/" + b.dataset.nav; }));
+}
+
 /* ── Navigation ──────────────────────────────────────────────────────────── */
 async function route() {
+  majSelecteur();
   fermerModale(); // une modale ne survit pas à un changement de vue
   const [vue, brut] = (location.hash.slice(1) || "accueil").split("/");
   // L'identifiant vient de l'adresse : même règle que le serveur, puis encodé avant d'entrer dans une URL d'API.
@@ -226,6 +287,7 @@ function diagnosticFichier(f) {
 async function vueAccueil() {
   const info = await api("GET", "/api/etat");
   S.info = info;
+  if (S.nbBrouillons !== info.brouillons.length) { S.nbBrouillons = info.brouillons.length; majSelecteur(); } // analyse finie, abandon…
   $("#version").textContent = "v" + info.version;
   bandeauClient(info.entreprise);
   const t = info.tache;
@@ -377,7 +439,7 @@ async function vueChoixSession() {
 
 /* ── Rapprochement ───────────────────────────────────────────────────────── */
 async function vueSession(id, garderOnglet) {
-  if (S.sid !== id) { S.selB.clear(); S.selC.clear(); S.selEcarts.clear(); S.recherche = ""; if (!garderOnglet) S.onglet = "synthese"; }
+  if (S.sid !== id) { S.selB.clear(); S.selC.clear(); S.selEcarts.clear(); S.recherche = ""; S.lignesVisees = null; if (!garderOnglet) S.onglet = "synthese"; }
   S.sid = id;
   try { S.vue = await api("GET", "/api/sessions/" + id); } catch (e) {
     // Connexion perdue : le rapprochement existe toujours, seul l'affichage attend (le bandeau le dit).
@@ -403,6 +465,7 @@ function rendreSession() {
         <div class="muet">Compte comptable <b>${esc(s.compte.compte_comptable || s.compta.numero_compte)}</b> · du <b>${fdate(s.debut)}</b> au <b>${fdate(s.fin)}</b> · ${esc(devise())}
         ${valide ? ` · <span class="badge ok">Validé le ${fdate(s.valide_le)}</span>` : ` · <span class="badge info">Brouillon</span>`}</div></div>
       <div class="ligne">
+        <span id="nav-rappro" class="ligne" style="gap:4px"></span>
         <button class="btn" type="button" id="apercu">Aperçu PDF</button>
         ${valide ? "" : `<button class="btn btn-principal btn-grand" id="valider" type="button">✓ Valider et générer</button>`}
       </div>
@@ -421,7 +484,8 @@ function rendreSession() {
         .map(([k, l, b]) => `<button class="onglet ${S.onglet === k ? "actif" : ""}" data-onglet="${k}" role="tab" type="button">${l}${b}</button>`).join("")}
     </div>
     <div id="onglet"></div>`;
-  $$("[data-onglet]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.onglet; rendreSession(); }));
+  $$("[data-onglet]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.onglet; S.lignesVisees = null; rendreSession(); }));
+  majNavRappro();
   if ($("#valider")) $("#valider").addEventListener("click", dialogueValidation);
   $("#apercu").addEventListener("click", () => (DEMO ? toast("Démo : l'aperçu PDF est généré par l'application installée.") : voirApercu(s.id)));
   ({ synthese: ongletSynthese, ecarts: ongletEcarts, pointage: ongletPointage, ecritures: ongletEcritures,
@@ -629,7 +693,7 @@ function ongletEcarts() {
     majBarre();
   };
 
-  rendreGroupes();
+  if (toutes.length) rendreGroupes(); // rapprochement complet : pas de liste, mais les boutons doivent marcher
   $$("[data-fe]").forEach((b) => b.addEventListener("click", () => { const [k, v] = b.dataset.fe.split(":"); F[k] = v; ongletEcarts(); }));
   let minuterie;
   const q = $("#fe-q");
@@ -639,9 +703,12 @@ function ongletEcarts() {
   const verifs = S.vue.analyse_ecart ? S.vue.analyse_ecart.verifications : [];
   $$("[data-voir-lignes]").forEach((b) => b.addEventListener("click", () => {
     const x = verifs[+b.dataset.voirLignes];
-    S.recherche = ""; S.selB = new Set(x.banque); S.selC = new Set(x.compta); S.filtre = { banque: "toutes", compta: "toutes" };
+    // Pointage limité aux lignes du point à vérifier (bandeau « Tout afficher » pour revenir à la liste complète).
+    S.recherche = x.code || "";
+    S.lignesVisees = x.code ? null : new Set([...x.banque, ...x.compta]);
+    S.vuePointage = "listes"; S.sens = "tout";
+    if (!x.code && x.type !== "info") { S.selB = new Set(x.banque); S.selC = new Set(x.compta); }
     S.onglet = "pointage"; rendreSession();
-    toast("Lignes concernées sélectionnées dans le pointage.");
   }));
   $$("[data-verif]").forEach((b) => b.addEventListener("click", () => {
     const x = verifs[+b.dataset.verif];
@@ -711,13 +778,14 @@ function ongletPointage() {
     const saisie = (S.recherche || "").trim().replace(/(\d)[\s\u00a0\u202f'](?=\d{3}(?!\d))/g, "$1");
     const termes = saisie.split(/\s+/).filter(Boolean).map((q) => critere(q, codes));
     const sensOk = (l) => (S.sens || "tout") === "tout" || ((S.sens === "entrees") === (l.flux > 0));
-    const garde = (l) => sensOk(l) && termes.every((f) => f(l, groupe[l.id]));
+    const vise = (l) => !S.lignesVisees || S.lignesVisees.has(l.id);
+    const garde = (l) => vise(l) && sensOk(l) && termes.every((f) => f(l, groupe[l.id]));
     if ((S.vuePointage || "listes") === "ensembles") return rendreEnsembles(garde);
     const ref = [...S.selB].map((id) => s.banque.lignes.find((l) => l.id === id)).filter(Boolean);
     const montantsRef = new Set(ref.map((l) => l.flux));
     let trouves = 0;
     const liste = (cote, lignes) => {
-      const f = termes.length ? "toutes" : S.filtre[cote];
+      const f = termes.length || S.lignesVisees ? "toutes" : S.filtre[cote];
       const visibles = lignes.filter((l) => (f === "toutes" || (f === "libres" ? !groupe[l.id] : !!groupe[l.id])) && garde(l));
       trouves += visibles.length;
       const sel = cote === "banque" ? S.selB : S.selC;
@@ -733,7 +801,10 @@ function ongletPointage() {
           || `<tr><td colspan="4" class="muet">Aucune ligne</td></tr>`}</tbody></table></div></div>`;
     };
     $("#listes").innerHTML = liste("banque", s.banque.lignes) + liste("compta", s.compta.lignes);
-    $("#nb-trouves").textContent = termes.length ? `${trouves} écriture(s) trouvée(s)` : "";
+    $("#nb-trouves").innerHTML = S.lignesVisees
+      ? `<span class="badge info">Lignes du point à vérifier : ${trouves}</span> <button class="btn btn-petit" id="tout-afficher" type="button">Tout afficher</button>`
+      : termes.length ? `${trouves} écriture(s) trouvée(s)` : "";
+    $("#tout-afficher")?.addEventListener("click", () => { S.lignesVisees = null; rendreListes(); });
     const tot = (set, lignes) => [...set].reduce((a, id) => a + (lignes.find((l) => l.id === id)?.flux || 0), 0);
     const tb = tot(S.selB, s.banque.lignes), tc = tot(S.selC, s.compta.lignes);
     if (!valide) $("#barre").innerHTML = `<div class="ligne"><span>Banque : <b>${S.selB.size}</b> ligne(s) · <b class="num">${fmt(tb)}</b></span>

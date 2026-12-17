@@ -108,6 +108,9 @@ S'il n'y a qu'un rapprochement, son écran s'ouvre directement. Sinon, ouvrez-le
     - « *… relevé sans extrait comptable correspondant* » : déposez le grand livre de la même période, ou vérifiez qu'il s'agit du même compte.
     - « *Aucun tableau reconnu* » : le fichier ne contient pas de tableau d'opérations lisible (voir § 13).
 
+!!! tip "Passer d'un rapprochement à l'autre"
+    Depuis n'importe quelle page, le bouton **⇄ Rapprochements** (en haut à droite) liste les rapprochements en cours, avec leur état (équilibré, arrondi, écart, nombre d'opérations à traiter), puis les derniers validés. Un clic ouvre le dossier. Au-delà de cinq dossiers, une zone permet de filtrer par compte ou période. Dans un rapprochement, les flèches **◀ ▶** passent au précédent ou au suivant parmi les rapprochements en cours, sans repasser par le tableau de bord.
+
 ## 6. Lire la synthèse
 
 L'en-tête du rapprochement affiche quatre indicateurs : **Solde banque**, **Solde comptable**, **Pointage** (nombre de correspondances et d'opérations non rapprochées) et **Écart final**, avec son statut.
@@ -171,7 +174,7 @@ Onglet **Écarts à traiter**. Il se lit de haut en bas.
 
 La somme des parts est l'écart final, au centime.
 
-**2. Points à vérifier avant de valider.** Ils ne changent pas l'écart, mais fausseraient les écritures proposées :
+**2. Points à vérifier avant de valider.** Ils ne changent pas l'écart, mais fausseraient les écritures proposées. **Voir les lignes** ouvre le Pointage limité aux seules lignes concernées (bouton **Tout afficher** pour revenir à la liste complète) :
 
 - **Même opération ?** Une opération bancaire et une écriture comptable de montants voisins (3 % au plus), à quelques jours d'intervalle. Par exemple, un virement de 2 000 000 débité 2 012 500 : les 12 500 sont des frais retenus par la banque. **Pointer avec frais** rapproche les deux lignes et propose d'enregistrer la différence en frais bancaires (6318).
 - **Écriture globale de frais reconnue.** Beaucoup de comptables passent une seule écriture pour tous les frais de la période (« AGIOS + FRAIS »). Si son montant est **exactement** égal au total des frais de la période, Easy Rappro la pointe avec eux. Ce total comprend les lignes de frais et d'agios, et les frais retenus dans des virements (par exemple un virement de 2 000 000 débité 2 012 500). Aucun frais n'est alors proposé en écriture une seconde fois. L'ensemble porte le type « frais global » ; dépointez-le si ce n'est pas le cas.
