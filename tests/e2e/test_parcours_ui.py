@@ -125,7 +125,7 @@ def test_parcours_utilisateur(page, url):
     try:
         page.click("#reessayer", timeout=3000)
     except PlaywrightTimeout:
-        pass
+        pass  # bandeau déjà retiré par la reprise automatique : rien à cliquer
     page.wait_for_selector("#connexion", state="hidden")
     page.wait_for_selector(".onglets")
 
