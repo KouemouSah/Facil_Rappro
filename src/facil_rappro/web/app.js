@@ -1284,6 +1284,41 @@ function graphiqueColonnes(cible, { mois, series, mode }) {
   });
 }
 
+function graphiqueCourbes(cible, { mois, series }) {
+  if (!mois.length) { cible.innerHTML = `<p class="muet petit">Aucune donnée sur la période.</p>`; return; }
+  const L = 600, H = 230, g = 52, d = 12, h = 16, b = 28;
+  const vals = series.flatMap((s) => s.valeurs).filter((v) => v !== null);
+  const pas = (m) => { const p = 10 ** Math.floor(Math.log10(m || 1)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => m / k <= 4) || 10 * p; };
+  let lo = Math.min(0, ...vals), hi = Math.max(1, ...vals);
+  const tick = pas(hi - lo);
+  lo = Math.floor(lo / tick) * tick; hi = Math.ceil(hi / tick) * tick;
+  const zone = H - h - b, x = (i) => g + (i + 0.5) * (L - g - d) / mois.length, y = (v) => h + zone - ((v - lo) / ((hi - lo) || 1)) * zone;
+  let grille = "";
+  for (let v = lo; v <= hi + 1e-9; v += tick) grille += `<line x1="${g}" x2="${L - d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grille)" stroke-width="1"/><text class="axe" x="${g - 8}" y="${y(v) + 4}" text-anchor="end">${compact(v)}</text>`;
+  const traces = [...series].map((s, k) => ({ s, k })).reverse().map(({ s, k }) => {
+    const pts = s.valeurs.map((v, i) => (v === null ? null : [x(i), y(v)])).filter(Boolean);
+    const ep = 2 + 2.5 * k;
+    return `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${s.couleur}" stroke-width="${ep}" stroke-linejoin="round" stroke-linecap="round"/>`
+      + pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="${4 + k}" fill="${s.couleur}" stroke="var(--surface)" stroke-width="2"/>`).join("");
+  }).join("");
+  const etiquettes = mois.map((m, i) => (mois.length <= 14 || i % 2 === 0 ? `<text class="axe" x="${x(i)}" y="${H - 8}" text-anchor="middle">${moisCourt(m)}</text>` : "")).join("");
+  const bandes = mois.map((_, i) => `<rect class="cible" data-i="${i}" x="${x(i) - (L - g - d) / mois.length / 2}" y="${h}" width="${(L - g - d) / mois.length}" height="${zone}"/>`).join("");
+  cible.innerHTML = `<div class="legende">${series.map((s) => `<span><i style="background:${s.couleur}"></i>${esc(s.nom)}</span>`).join("")}</div>
+    <div class="graphe"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="${esc(series.map((s) => s.nom).join(" et "))} en fin de mois">${grille}${traces}${etiquettes}${bandes}</svg><div class="infobulle" hidden></div></div>`;
+  const bulle = $(".infobulle", cible), graphe = $(".graphe", cible);
+  $$(".cible", cible).forEach((r) => {
+    r.addEventListener("mousemove", (ev) => {
+      const i = +r.dataset.i, box = graphe.getBoundingClientRect();
+      const [vb, vc] = series.map((s) => s.valeurs[i]);
+      bulle.innerHTML = `<b>${esc(moisLong(mois[i]))}</b>${series.map((s) => `<div><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${s.couleur};margin-right:6px"></i>${esc(s.nom)}</span><b>${s.valeurs[i] === null ? "—" : fmt(s.valeurs[i], 0)}</b></div>`).join("")}${vb !== null && vc !== null ? `<div><span>Différence</span><b>${fmt(vb - vc, Number.isInteger(vb - vc) ? 0 : 2)}</b></div>` : ""}`;
+      bulle.hidden = false;
+      bulle.style.left = Math.min(ev.clientX - box.left + 14, box.width - bulle.offsetWidth - 4) + "px";
+      bulle.style.top = Math.max(0, ev.clientY - box.top - bulle.offsetHeight - 10) + "px";
+    });
+    r.addEventListener("mouseleave", () => { bulle.hidden = true; });
+  });
+}
+
 /* Tableau croisé : lignes × colonnes, somme des montants ou nombre d'opérations. */
 const DIMENSIONS = { mois: "Mois", compte: "Compte", categorie: "Catégorie", cote: "Côté", sens: "Sens", traitement: "Traitement", statut: "Statut" };
 function tableauCroise(lignes, { ligne, colonne, mesure }) {
@@ -1337,6 +1372,25 @@ async function vueAnalyse() {
       <div class="carte"><h2>Frais et agios bancaires par mois</h2><p class="muet petit" style="margin-top:0">Frais retenus dans des virements compris.</p><div id="g-frais"></div></div>
       <div class="carte"><h2>Encaissements et décaissements bancaires</h2><p class="muet petit" style="margin-top:0">Entrées au-dessus de la ligne, sorties en dessous.</p><div id="g-flux"></div></div>
     </div>
+    <div class="carte mt"><h2>Constats et recommandations</h2>
+      <div class="tableau-cadre"><table><thead><tr><th>Point</th><th>Constat</th><th>Recommandation</th></tr></thead><tbody>
+      ${(a.constats || []).map((c) => `<tr><td><span class="badge ${c.niveau === "alerte" ? "alerte" : "ok"}">${c.niveau === "alerte" ? "À traiter" : c.niveau === "ok" ? "Conforme" : "À suivre"}</span><div class="petit"><b>${esc(c.theme)}</b></div></td>
+        <td class="petit">${esc(c.constat)}</td><td class="petit muet">${esc(c.recommandation || "—")}</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="grille g2 mt">
+      <div class="carte"><h2>Soldes de fin de mois</h2><p class="muet petit" style="margin-top:0">Banque et comptabilité devraient se superposer : l'espace entre les deux courbes, ce sont les opérations pas encore passées d'un côté.</p><div id="g-soldes"></div></div>
+      <div class="carte"><h2>Délais de dénouement</h2><p class="muet petit" style="margin-top:0">Jours entre l'écriture comptable et son passage en banque (négatif : la banque a précédé).</p>
+        ${Object.keys(a.delais || {}).length ? `<div class="tableau-cadre"><table><thead><tr><th>Sens</th><th class="num">Opérations</th><th class="num">Moyen</th><th class="num">Médian</th><th class="num">Extrême</th></tr></thead><tbody>
+          ${Object.entries(a.delais).map(([k, v]) => `<tr><td>${k}</td><td class="num">${v.n}</td><td class="num">${Number(v.moyenne).toLocaleString("fr-FR")} j</td><td class="num">${v.mediane} j</td><td class="num">${v.max} j</td></tr>`).join("")}</tbody></table></div>
+          ${(a.delais_anormaux || []).length ? `<p class="petit mt"><span class="badge alerte">${a.delais_anormaux.length}</span> opération(s) au-delà de 10 jours : ${a.delais_anormaux.slice(0, 3).map((x) => `${esc(x.lettrage)} ${esc(x.libelle)} (${x.jours} j)`).join(" ; ")}</p>` : `<p class="petit muet mt">Aucune opération au-delà de 10 jours.</p>`}`
+          : `<p class="muet petit">Pas d'opération rapprochée une à une sur la période.</p>`}</div>
+    </div>
+    <div class="carte mt"><h2>Concordance des mouvements : banque et comptabilité</h2>
+      <p class="muet petit" style="margin-top:0">Écart net du mois = (entrées − sorties en banque) − (entrées − sorties en comptabilité). Cliquez sur un mois : ses causes, dont la somme est exactement l'écart.</p>
+      <div class="tableau-cadre"><table><thead><tr><th>Mois</th><th class="num">Entrées banque</th><th class="num">Entrées compta</th><th class="num">Sorties banque</th><th class="num">Sorties compta</th><th class="num">Écart net</th><th>Cause principale</th></tr></thead><tbody>
+      ${(a.concordance || []).map((m, i) => `<tr data-conc="${i}" style="cursor:pointer"><td>${esc(moisLong(m.mois))}</td><td class="num">${fmt(m.banque_entrees, 0)}</td><td class="num">${fmt(m.compta_entrees, 0)}</td><td class="num">${fmt(m.banque_sorties, 0)}</td><td class="num">${fmt(m.compta_sorties, 0)}</td>
+        <td class="num ${Math.abs(m.ecart) >= 1 ? "neg" : ""}">${fmt(m.ecart, Number.isInteger(Number(m.ecart)) ? 0 : 2)}</td><td class="petit">${Math.abs(m.ecart) >= 1 && m.causes.length ? esc(m.causes[0].libelle.split(" (")[0]) : "—"}</td></tr>
+        <tr data-conc-detail="${i}" hidden><td colspan="7" style="background:var(--surface-2)">${m.causes.map((c) => `<div class="ligne espace petit" style="padding:2px 0"><span><b>${esc(c.libelle)}</b><span class="muet"> — ${esc(c.exemples.join(" ; "))}</span></span><b class="num">${fmt(c.montant, Number.isInteger(Number(c.montant)) ? 0 : 2)}</b></div>`).join("") || `<span class="muet petit">Aucun écart ce mois-ci.</span>`}</td></tr>`).join("")}
+      </tbody></table></div></div>
     <div class="carte mt"><h2>Rapprochements</h2><div class="tableau-cadre"><table><thead><tr><th>Compte</th><th>Période</th><th>Statut</th><th class="num">Solde banque</th><th class="num">Solde comptable</th><th class="num">Écart</th><th class="num">Pointage</th><th class="num">Suspens</th><th></th></tr></thead><tbody>
       ${a.periodes.map((x) => `<tr><td>${esc(x.compte)}</td><td>${fdate(x.debut)} → ${fdate(x.fin)}</td><td><span class="badge ${x.statut === "Validé" ? "ok" : "info"}">${x.statut}</span></td>
         <td class="num">${fmt(x.solde_banque, 0)}</td><td class="num">${fmt(x.solde_compta, 2)}</td><td class="num ${x.statut_ecart === "ecart" ? "neg" : ""}">${fmt(x.ecart, 2)}</td>
@@ -1381,6 +1435,13 @@ async function vueAnalyse() {
   graphiqueColonnes($("#g-flux"), { mois: a.flux_mois.map((x) => x.mois), mode: "miroir",
     series: [{ nom: "Encaissements", couleur: c1, valeurs: a.flux_mois.map((x) => Number(x.entrees)) },
              { nom: "Décaissements", couleur: c2, valeurs: a.flux_mois.map((x) => Number(x.sorties)) }] });
+  graphiqueCourbes($("#g-soldes"), { mois: (a.soldes_mois || []).map((x) => x.mois),
+    series: [{ nom: "Solde bancaire", couleur: c1, valeurs: a.soldes_mois.map((x) => (x.banque === null ? null : Number(x.banque))) },
+             { nom: "Solde comptable", couleur: c2, valeurs: a.soldes_mois.map((x) => (x.compta === null ? null : Number(x.compta))) }] });
+  $$("[data-conc]").forEach((tr) => tr.addEventListener("click", () => {
+    const d = $(`[data-conc-detail="${tr.dataset.conc}"]`);
+    d.hidden = !d.hidden;
+  }));
   const rendreTcd = () => {
     const ls = a.lignes.filter((x) => !F.tcd.cote || x.cote === F.tcd.cote);
     $("#tcd").innerHTML = tableauCroise(ls, F.tcd);

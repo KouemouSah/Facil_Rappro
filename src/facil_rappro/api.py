@@ -61,7 +61,9 @@ HOTES_AUTORISES = {"127.0.0.1", "localhost"}
 def chemin_ressource(relatif: str) -> Path:
     """Ressource embarquée (fonctionne aussi dans l'exécutable PyInstaller)."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent.parent))
-    for cand in (base / relatif, Path(__file__).parent / relatif, Path.cwd() / relatif):
+    # Exécutable (_MEIPASS), paquet installé ou sources : « facil_rappro/... » est relatif au dossier parent du paquet.
+    for cand in (base / relatif, Path(__file__).parent.parent / relatif, Path(__file__).parent / relatif,
+                 Path.cwd() / relatif):
         if cand.exists():
             return cand
     return base / relatif
@@ -647,7 +649,8 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     @app.get("/api/analyse/dossier.{ext}")
     def api_dossier(ext: str, comptes: str = "", du: str = "", au: str = "", brouillons: bool = True):
         """Dossier de rapprochement de la période (PDF à remettre, Excel avec les données pour tableaux croisés)."""
-        from .analyse import analyser, dossier_excel, dossier_pdf
+        from .analyse import analyser, dossier_excel
+        from .dossier import generer as dossier_pdf
 
         if ext not in ("pdf", "xlsx"):
             raise HTTPException(404, "Format inconnu")
@@ -658,7 +661,7 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         sortie = Path(nom)
         ent = esp.stockage.entreprise()
         if ext == "pdf":
-            dossier_pdf(a, ent, sortie, d1, d2)
+            dossier_pdf(a, ent, sortie, chemin_ressource("facil_rappro/web/assets/dossier"), d1, d2)
         else:
             dossier_excel(a, ent, sortie, d1, d2)
         suffixe = f"{du or 'debut'}_{au or 'fin'}"

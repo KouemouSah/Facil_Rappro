@@ -102,6 +102,9 @@ def analyser(sessions: list[Session], p: Parametres, du: date | None = None, au:
     retenues, ecartees = retenir(sessions)
     dans = lambda d: d is not None and (du is None or d >= du) and (au is None or d <= au)  # noqa: E731
     lignes, periodes, suspens = [], [], []
+    conc: dict[str, dict] = {}
+    soldes: dict[str, dict] = {}
+    tous_delais: list[dict] = []
     frais_mois: dict[str, dict[str, Decimal]] = {}
     frais_inclus = ZERO
     flux_mois: dict[str, dict[str, Decimal]] = {}
@@ -121,6 +124,21 @@ def analyser(sessions: list[Session], p: Parametres, du: date | None = None, au:
             if dans(fi["date"]):
                 frais_mois.setdefault(fi["mois"], {FRAIS: ZERO, AGIOS: ZERO})[FRAIS] += fi["montant"]
                 frais_inclus += fi["montant"]
+        for m, v in concordance(s).items():
+            if not dans(date.fromisoformat(m + "-15")) and (du or au):
+                continue
+            cible = conc.setdefault(m, {"banque_entrees": ZERO, "banque_sorties": ZERO, "compta_entrees": ZERO,
+                                        "compta_sorties": ZERO, "causes": {}})
+            for k in ("banque_entrees", "banque_sorties", "compta_entrees", "compta_sorties"):
+                cible[k] += v[k]
+            for k, c in v["causes"].items():
+                t = cible["causes"].setdefault(k, {"montant": ZERO, "exemples": []})
+                t["montant"] += c["montant"]
+                t["exemples"] = (t["exemples"] + c["exemples"])[:3]
+        for m, v in soldes_fin_de_mois(s).items():
+            if not (du or au) or dans(date.fromisoformat(m + "-15")):
+                soldes.setdefault(m, {}).update({k: soldes.get(m, {}).get(k, ZERO) + x for k, x in v.items()})
+        tous_delais += [d_ for d_ in delais(s) if dans(d_["date_banque"])]
         nb, nc = non_pointees(s)
         ouverts = [x for x in nb + nc if s.classements.get(x.id, {}).get("action") != "a_comptabiliser"]
         for x in ouverts:
@@ -137,9 +155,35 @@ def analyser(sessions: list[Session], p: Parametres, du: date | None = None, au:
             "devise": s.compte.devise or s.banque.devise,
         })
     mois = sorted(set(flux_mois) | set(frais_mois))
+    concordance_mois = []
+    for m in sorted(conc):
+        v = conc[m]
+        net = (v["banque_entrees"] - v["banque_sorties"]) - (v["compta_entrees"] - v["compta_sorties"])
+        causes = [{"cle": k, "libelle": CAUSES[k], **c} for k, c in sorted(
+            v["causes"].items(), key=lambda kv: -abs(kv[1]["montant"])) if c["montant"]]
+        concordance_mois.append({"mois": m, **{k: v[k] for k in ("banque_entrees", "banque_sorties",
+                                 "compta_entrees", "compta_sorties")}, "ecart": net, "causes": causes})
+    stats_delais = {}
+    for sens in ("Entrée", "Sortie"):
+        js = sorted(x["jours"] for x in tous_delais if x["sens"] == sens)
+        if js:
+            stats_delais[sens] = {"n": len(js), "moyenne": round(sum(js) / len(js), 1), "mediane": js[len(js) // 2],
+                                  "max": max(js, key=abs)}
+    anciennete: dict[str, dict] = {}
+    for x in suspens:
+        t = anciennete.setdefault(_tranche(x["anciennete"]), {"nombre": 0, "montant": ZERO})
+        t["nombre"] += 1
+        t["montant"] += abs(x["montant"])
+    banque_rows = [x for x in lignes if x["cote"] == "Banque"]
+    natures: dict[str, dict] = {}
+    for x in banque_rows:
+        n = "Frais et agios" if x["charge"] else nature(x["libelle"])
+        t = natures.setdefault(n, {"entrees": ZERO, "sorties": ZERO, "nombre": 0})
+        t["entrees" if x["montant"] > 0 else "sorties"] += abs(x["montant"])
+        t["nombre"] += 1
     total_frais = sum((v[FRAIS] for v in frais_mois.values()), ZERO)
     total_agios = sum((v[AGIOS] for v in frais_mois.values()), ZERO)
-    return en_json({
+    resultat = en_json({
         "periodes": periodes, "mois": mois, "lignes": lignes,
         "frais_mois": [{"mois": m, **{k: frais_mois.get(m, {}).get(k, ZERO) for k in (FRAIS, AGIOS)}} for m in mois],
         "flux_mois": [{"mois": m, **flux_mois.get(m, {"entrees": ZERO, "sorties": ZERO})} for m in mois],
@@ -156,7 +200,228 @@ def analyser(sessions: list[Session], p: Parametres, du: date | None = None, au:
         },
         "ecartees": [{"id": s.id, "compte": s.compte.intitule, "debut": s.debut, "fin": s.fin} for s in ecartees],
         "series": [FRAIS, AGIOS],
+        "concordance": concordance_mois,
+        "soldes_mois": _reporter(soldes),
+        "delais": stats_delais,
+        "delais_anormaux": sorted((x for x in tous_delais if abs(x["jours"]) > 10), key=lambda x: -abs(x["jours"]))[:15],
+        "anciennete": [{"tranche": t, **anciennete[t]} for t in ("0 à 30 jours", "31 à 60 jours", "61 à 90 jours",
+                                                                 "Plus de 90 jours", "Inconnue") if t in anciennete],
+        "operations_significatives": sorted(banque_rows, key=lambda x: -abs(x["montant"]))[:10],
+        "natures": [{"nature": k, **v} for k, v in sorted(natures.items(), key=lambda kv: -(kv[1]["entrees"]
+                                                                                              + kv[1]["sorties"]))],
     })
+    resultat["constats"] = constats(resultat)
+    return resultat
+
+
+# ── Analyses d'expert : concordance des flux, soldes, délais, ancienneté, opérations, natures, constats ────────
+CAUSES = {
+    "decalage": "Décalage de période (comptabilisé un autre mois que l'opération bancaire)",
+    "global": "Frais comptabilisés en une écriture globale",
+    "montant": "Différence de montant sur une opération rapprochée (frais retenus, arrondi)",
+    "non_compta": "Opérations bancaires non encore comptabilisées",
+    "suspens": "Écritures comptables pas encore passées en banque (suspens)",
+    "anterieur": "Dénouement d'un suspens de la période précédente",
+}
+
+
+def concordance(s: Session) -> dict[str, dict]:
+    """Mois par mois : mouvements banque contre mouvements du compte 52, et l'écart décomposé EXACTEMENT par
+    cause. Pour chaque ensemble rapproché, la contribution d'un mois est (flux banque du mois − flux compta du
+    mois) : nulle si tout tombe le même mois au même montant, sinon un décalage, une différence ou des frais
+    globaux. Les lignes non rapprochées et les reports de la période précédente complètent la décomposition."""
+    out: dict[str, dict] = {}
+
+    def mois(m: str) -> dict:
+        return out.setdefault(m, {"banque_entrees": ZERO, "banque_sorties": ZERO, "compta_entrees": ZERO,
+                                  "compta_sorties": ZERO, "causes": {}})
+
+    def cause(m: str, cle: str, montant: Decimal, exemple: str) -> None:
+        if not montant:
+            return
+        c = mois(m)["causes"].setdefault(cle, {"montant": ZERO, "exemples": []})
+        c["montant"] += montant
+        if len(c["exemples"]) < 3:
+            c["exemples"].append(exemple)
+
+    for ligne in s.banque.lignes + s.compta.lignes:
+        if ligne.id.startswith("R") or not ligne.date:
+            continue
+        cote = "banque" if ligne.cote == "banque" else "compta"
+        mois(_mois(ligne.date))[f"{cote}_{'entrees' if ligne.flux > 0 else 'sorties'}"] += abs(ligne.flux)
+    idx = s.index()
+    pointees = set()
+    for pt in s.pointages:
+        lb = [idx[i] for i in pt.banque if i in idx]
+        lc = [idx[i] for i in pt.compta if i in idx]
+        pointees |= {x.id for x in lb + lc}
+        contrib: dict[str, Decimal] = {}
+        for x in lb:
+            if x.date:
+                contrib[_mois(x.date)] = contrib.get(_mois(x.date), ZERO) + x.flux
+        for x in lc:
+            if x.date and not x.id.startswith("R"):
+                contrib[_mois(x.date)] = contrib.get(_mois(x.date), ZERO) - x.flux
+        anterieur = any(x.id.startswith("R") for x in lc)
+        mois_b = {_mois(x.date) for x in lb if x.date}
+        mois_c = {_mois(x.date) for x in lc if x.date and not x.id.startswith("R")}
+        cle = ("global" if pt.mode == "frais_global" else "anterieur" if anterieur
+               else "decalage" if mois_b != mois_c else "montant")
+        tete = (lc or lb) if pt.mode == "frais_global" else (lb or lc)  # l'écriture globale se nomme côté compta
+        libelle = tete[0].libelle if tete else ""
+        for m, v in contrib.items():
+            cause(m, cle, v, f"{pt.code} · {libelle[:40]} · {_fr(abs(v))}")
+    for x in s.banque.lignes + s.compta.lignes:
+        if x.id in pointees or x.id.startswith("R") or not x.date:
+            continue
+        if x.cote == "banque":
+            cause(_mois(x.date), "non_compta", x.flux, f"{x.libelle[:40]} · {_fr(abs(x.flux))}")
+        else:
+            cause(_mois(x.date), "suspens", -x.flux, f"{x.libelle[:40]} · {_fr(abs(x.flux))}")
+    return out
+
+
+def soldes_fin_de_mois(s: Session) -> dict[str, dict]:
+    """Solde bancaire et solde comptable en fin de chaque mois (ouverture + mouvements cumulés)."""
+    out: dict[str, dict] = {}
+    for cle, doc in (("banque", s.banque), ("compta", s.compta)):
+        solde = doc.solde_ouverture or ZERO
+        for ligne in sorted((x for x in doc.lignes if not x.id.startswith("R") and x.date), key=lambda x: x.date):
+            solde += ligne.flux
+            out.setdefault(_mois(ligne.date), {})[cle] = solde
+    return out
+
+
+def delais(s: Session) -> list[dict]:
+    """Délai de dénouement (jours entre l'écriture comptable et l'opération bancaire) des rapprochements 1 pour 1."""
+    idx = s.index()
+    out = []
+    for pt in s.pointages:
+        if len(pt.banque) == 1 and len(pt.compta) == 1 and pt.banque[0] in idx and pt.compta[0] in idx:
+            b, c = idx[pt.banque[0]], idx[pt.compta[0]]
+            if b.date and c.date and not c.id.startswith("R"):
+                out.append({"sens": "Entrée" if b.flux > 0 else "Sortie", "jours": (b.date - c.date).days,
+                            "libelle": b.libelle, "montant": b.flux, "date_banque": b.date, "date_compta": c.date,
+                            "lettrage": pt.code, "compte": s.compte.intitule})
+    return out
+
+
+NATURES = [("Virement", r"\bvir|vrt|virement|transfer"), ("Chèque", r"\bchq|cheque|chèque"),
+           ("Prélèvement", r"prlv|prelev"), ("Espèces", r"espece|esp\b|retrait|versement"),
+           ("Carte", r"\bcb\b|carte"), ("Effet", r"\blcr\b|effet|traite")]
+
+
+def nature(libelle: str) -> str:
+    import re as _re
+
+    t = libelle.lower()
+    return next((n for n, motif in NATURES if _re.search(motif, t)), "Autre")
+
+
+def _reporter(soldes: dict[str, dict]) -> list[dict]:
+    """Un mois sans mouvement garde le solde de fin du mois précédent."""
+    out, dernier = [], {}
+    for m in sorted(soldes):
+        dernier = {**dernier, **soldes[m]}
+        out.append({"mois": m, "banque": dernier.get("banque"), "compta": dernier.get("compta")})
+    return out
+
+
+def _fr(v, dec: int = 0) -> str:
+    from .texte import fmt_montant
+
+    return fmt_montant(Decimal(str(v)), dec).replace("\u202f", "\u00a0")
+
+
+def _mois_fr(m: str) -> str:
+    noms = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre",
+            "novembre", "décembre"]
+    return f"{noms[int(m[5:7]) - 1]} {m[:4]}" if m else ""
+
+
+def constats(a: dict) -> list[dict]:
+    """Ce qu'un expert-comptable retient des chiffres, et ce qu'il recommande. Chaque constat cite ses montants ;
+    aucun n'est écrit si les données ne le justifient pas."""
+    ind, out = a["indicateurs"], []
+    charges, sorties = Decimal(str(ind["charges_bancaires"])), Decimal(str(ind["sorties"]))
+    if charges:
+        mois_max = max(a["frais_mois"], key=lambda x: x["Frais bancaires"] + x["Agios et intérêts débiteurs"])
+        total_max = mois_max["Frais bancaires"] + mois_max["Agios et intérêts débiteurs"]
+        nb = max(1, len(a["frais_mois"]))
+        part = f", soit {charges / sorties * 100:.2f} % des décaissements".replace(".", ",") if sorties else ""
+        out.append({"theme": "Charges bancaires", "niveau": "info",
+                    "constat": f"Les frais et agios s'élèvent à {_fr(charges)}{part} (moyenne de {_fr(charges / nb)} "
+                               f"par mois). Le mois le plus coûteux est {_mois_fr(mois_max['mois'])} ({_fr(total_max)}).",
+                    "recommandation": "Rapprocher ces montants des conditions tarifaires de la banque ; au-delà "
+                                      "d'un seuil annuel significatif, une renégociation des commissions se justifie."})
+    globales = [(m["mois"], c) for m in a["concordance"] for c in m["causes"] if c["cle"] == "global"]
+    if globales:
+        mois_g = max(globales, key=lambda x: x[1]["montant"])[0]
+        cumul = maxi = Decimal(0)
+        for _, c in globales:
+            cumul += Decimal(str(c["montant"]))
+            maxi = max(maxi, abs(cumul))
+        out.append({"theme": "Comptabilisation des frais", "niveau": "alerte",
+                    "constat": f"Les frais bancaires sont comptabilisés en une seule écriture ({_mois_fr(mois_g)}) "
+                               f"et non mois par mois : entre-temps, le solde comptable s'écarte du solde réel de "
+                               f"jusqu'à {_fr(maxi)}.",
+                    "recommandation": "Comptabiliser les frais et agios chaque mois, à réception du relevé, pour que "
+                                      "les situations intermédiaires soient justes."})
+    decal = [(m["mois"], c) for m in a["concordance"] for c in m["causes"] if c["cle"] == "decalage"]
+    if decal:
+        total = sum((abs(Decimal(str(c["montant"]))) for _, c in decal), Decimal(0)) / 2
+        exemple = max(decal, key=lambda x: abs(x[1]["montant"]))
+        out.append({"theme": "Décalages de période", "niveau": "alerte",
+                    "constat": f"{len({m for m, _ in decal})} mois présentent des opérations comptabilisées un autre "
+                               f"mois que leur passage en banque, pour environ {_fr(total)} ; le plus important en "
+                               f"{_mois_fr(exemple[0])} ({exemple[1]['exemples'][0]}).",
+                    "recommandation": "Dater les écritures de banque à la date de l'opération bancaire (ou de valeur) "
+                                      "et contrôler les opérations de fin de mois : c'est un point de coupure (cut-off)."})
+    non_compta = [(m["mois"], c) for m in a["concordance"] for c in m["causes"] if c["cle"] == "non_compta"]
+    if non_compta:
+        total = sum((Decimal(str(c["montant"])) for _, c in non_compta), Decimal(0))
+        out.append({"theme": "Opérations non comptabilisées", "niveau": "alerte",
+                    "constat": f"Des opérations bancaires ne sont pas encore en comptabilité, pour {_fr(abs(total))} "
+                               f"(mois concernés : {', '.join(_mois_fr(m) for m in sorted({m for m, _ in non_compta}))}).",
+                    "recommandation": "Passer les écritures proposées dans les rapprochements (onglet « Écritures à "
+                                      "passer ») avant la clôture."})
+    d = a["delais"]
+    if d.get("Entrée"):
+        def jours(v) -> str:
+            v = float(v)
+            n = f"{abs(v):.1f}".rstrip("0").rstrip(".").replace(".", ",")
+            return "le jour même" if abs(v) < 0.5 else f"{n} jour(s) {'après' if v > 0 else 'avant'} leur comptabilisation"
+
+        sortie = d.get("Sortie")
+        out.append({"theme": "Délais de dénouement", "niveau": "info",
+                    "constat": f"Les encaissements arrivent en banque en moyenne {jours(d['Entrée']['moyenne'])} "
+                               f"(jusqu'à {abs(d['Entrée']['max'])} jours)"
+                               + (f" ; les décaissements, en moyenne {jours(sortie['moyenne'])}." if sortie else ".")
+                               + (f" {len(a['delais_anormaux'])} opération(s) dépassent 10 jours." if a["delais_anormaux"] else ""),
+                    "recommandation": "Un délai d'encaissement qui s'allonge signale des remises tardives ou des "
+                                      "chèques en attente : à suivre d'une période à l'autre."})
+    if ind["suspens_nb"]:
+        anciens = sum(t["nombre"] for t in a["anciennete"] if t["tranche"] in ("61 à 90 jours", "Plus de 90 jours"))
+        out.append({"theme": "Suspens", "niveau": "alerte" if anciens else "info",
+                    "constat": f"{ind['suspens_nb']} suspens restent ouverts pour {_fr(ind['suspens_montant'])}"
+                               + (f", dont {anciens} de plus de 60 jours." if anciens else "."),
+                    "recommandation": "Justifier chaque suspens ancien (chèque perdu, erreur d'imputation, opération "
+                                      "contestée) avant la clôture."})
+    else:
+        out.append({"theme": "Suspens", "niveau": "ok", "constat": "Aucun suspens ouvert en fin de période.",
+                    "recommandation": ""})
+    if ind["nb_brouillons"]:
+        out.append({"theme": "Statut", "niveau": "alerte",
+                    "constat": f"{ind['nb_brouillons']} rapprochement(s) ne sont pas validés : chiffres provisoires.",
+                    "recommandation": "Valider les rapprochements avant de remettre ce dossier."})
+    return out
+
+
+def _tranche(jours: int | None) -> str:
+    if jours is None:
+        return "Inconnue"
+    return "0 à 30 jours" if jours <= 30 else "31 à 60 jours" if jours <= 60 else "61 à 90 jours" if jours <= 90 \
+        else "Plus de 90 jours"
 
 
 # ── Dossier annuel : Excel (avec table de données prête pour un tableau croisé) et PDF ──────────────────────
@@ -232,6 +497,27 @@ def dossier_excel(a: dict, entreprise: dict, chemin, du=None, au=None):
             ["Compte", "Fin de période", "Côté", "Date", "Libellé", "Montant", "Ancienneté (jours)"],
             [[x["compte"], x["periode_fin"], x["cote"], x["date"], x["libelle"], x["montant"], x["anciennete"]]
              for x in a["suspens"]], [24, 14, 14, 12, 44, 16, 14], montants={5})
+    feuille(wb.create_sheet("Constats"), "Constats et recommandations", ["Point", "Niveau", "Constat", "Recommandation"],
+            [[c["theme"], {"alerte": "À traiter", "info": "À suivre", "ok": "Conforme"}.get(c["niveau"], ""),
+              c["constat"], c["recommandation"]] for c in a.get("constats", [])], [26, 12, 80, 70])
+    feuille(wb.create_sheet("Concordance des flux"), "Mouvements banque et comptabilité, mois par mois",
+            ["Mois", "Entrées banque", "Entrées compta", "Sorties banque", "Sorties compta", "Écart net",
+             "Cause principale"],
+            [[m["mois"], m["banque_entrees"], m["compta_entrees"], m["banque_sorties"], m["compta_sorties"], m["ecart"],
+              m["causes"][0]["libelle"] if m["causes"] else ""] for m in a.get("concordance", [])],
+            [10, 16, 16, 16, 16, 14, 60], montants={1, 2, 3, 4, 5})
+    feuille(wb.create_sheet("Écarts par cause"), "D'où viennent les écarts du mois (décomposition exacte)",
+            ["Mois", "Cause", "Montant", "Exemples"],
+            [[m["mois"], c["libelle"], c["montant"], " ; ".join(c["exemples"])]
+             for m in a.get("concordance", []) for c in m["causes"]], [10, 60, 16, 90], montants={2})
+    feuille(wb.create_sheet("Soldes fin de mois"), "Soldes de fin de mois : banque et comptabilité",
+            ["Mois", "Solde bancaire", "Solde comptable", "Différence"],
+            [[x["mois"], x["banque"], x["compta"], (x["banque"] or 0) - (x["compta"] or 0)]
+             for x in a.get("soldes_mois", [])], [10, 18, 18, 16], montants={1, 2, 3})
+    feuille(wb.create_sheet("Délais"), "Délais de dénouement (jours entre écriture comptable et banque)",
+            ["Sens", "Opérations", "Délai moyen", "Délai médian", "Écart extrême"],
+            [[k, v["n"], v["moyenne"], v["mediane"], v["max"]] for k, v in a.get("delais", {}).items()],
+            [12, 12, 14, 14, 14])
     cols = ["compte", "periode", "statut", "mois", "date", "cote", "libelle", "montant", "sens", "categorie",
             "compte_comptable", "traitement", "lettrage"]
     noms = ["Compte", "Période", "Statut", "Mois", "Date", "Côté", "Libellé", "Montant", "Sens", "Catégorie",
@@ -239,113 +525,8 @@ def dossier_excel(a: dict, entreprise: dict, chemin, du=None, au=None):
     feuille(wb.create_sheet("Données"), "Toutes les opérations (Insertion → Tableau croisé dynamique)", noms,
             [[x[c] for c in cols] for x in a["lignes"]], [22, 24, 11, 9, 12, 13, 40, 15, 9, 30, 12, 15, 9],
             montants={7}, table_nom="Operations")
+    ordre = ["Synthèse", "Constats", "Périodes", "Concordance des flux", "Écarts par cause", "Soldes fin de mois",
+             "Flux par mois", "Frais par mois", "Délais", "Suspens", "Données"]  # ordre de lecture
+    wb._sheets = [wb[n] for n in ordre if n in wb.sheetnames] + [w for w in wb._sheets if w.title not in ordre]
     wb.save(chemin)
-    return chemin
-
-
-def dossier_pdf(a: dict, entreprise: dict, chemin, du=None, au=None, logo_editeur=None):
-    from reportlab.graphics.charts.barcharts import VerticalBarChart
-    from reportlab.graphics.shapes import Drawing, Rect, String
-    from reportlab.lib import colors
-    from reportlab.lib.pagesizes import A4
-    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-    from reportlab.lib.units import mm
-    from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
-
-    from . import EDITEUR, PRODUIT_COMPLET, __version__
-    from .rapports import FOND, GRIS, NUIT, VERT
-    from .texte import fmt_date, fmt_montant
-
-    couleur = colors.HexColor("#" + (entreprise.get("couleur") or VERT).lstrip("#"))
-    st = getSampleStyleSheet()
-    corps = ParagraphStyle("c", parent=st["BodyText"], fontName="Helvetica", fontSize=9, leading=12.5)
-    petit = ParagraphStyle("p", parent=corps, fontSize=8, leading=10, textColor=colors.HexColor("#" + GRIS))
-    h1 = ParagraphStyle("h1", parent=corps, fontName="Helvetica-Bold", fontSize=17, leading=21,
-                        textColor=colors.HexColor("#" + NUIT))
-    h2 = ParagraphStyle("h2", parent=corps, fontName="Helvetica-Bold", fontSize=11.5, leading=15, textColor=couleur,
-                        spaceBefore=10, spaceAfter=5)
-    f = lambda v: fmt_montant(Decimal(str(v)), 0) if v not in (None, "") else ""  # noqa: E731
-    noms_mois = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]
-    m_fr = lambda m: f"{noms_mois[int(m[5:7]) - 1]} {m[:4]}" if m else ""  # noqa: E731
-    pct = lambda v: f"{Decimal(str(v)):.1f} %".replace(".", ",")  # noqa: E731
-    d = lambda v: fmt_date(date.fromisoformat(v)) if v else ""  # noqa: E731
-
-    def table(data, largeurs, totaux=False, droite_depuis=1):
-        t = Table(data, colWidths=largeurs, repeatRows=1)
-        style = [("FONTNAME", (0, 0), (-1, -1), "Helvetica"), ("FONTSIZE", (0, 0), (-1, -1), 8),
-                 ("BACKGROUND", (0, 0), (-1, 0), couleur), ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                 ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"), ("ALIGN", (droite_depuis, 0), (-1, -1), "RIGHT"),
-                 ("LINEBELOW", (0, 0), (-1, -1), 0.3, colors.HexColor("#D9DDD4"))]
-        if totaux:
-            style += [("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
-                      ("BACKGROUND", (0, -1), (-1, -1), colors.HexColor("#" + FOND))]
-        t.setStyle(TableStyle(style))
-        return t
-
-    def pied(canvas, doc):
-        canvas.saveState()
-        canvas.setFont("Helvetica", 7.5)
-        canvas.setFillColor(colors.HexColor("#" + GRIS))
-        canvas.drawString(15 * mm, 9 * mm, f"Généré par {PRODUIT_COMPLET} {__version__} — {EDITEUR['copyright']}")
-        canvas.drawRightString(195 * mm, 9 * mm, f"Page {doc.page}")
-        canvas.restoreState()
-
-    ind = a["indicateurs"]
-    el = [Paragraph(entreprise.get("nom") or "", corps), Paragraph("Dossier de rapprochement bancaire", h1),
-          Paragraph(_titre_perimetre(a, du, au), petit), Spacer(1, 6)]
-    if ind["nb_brouillons"]:
-        el.append(Paragraph(f"<b>{ind['nb_brouillons']} période(s) non validée(s)</b> : chiffres provisoires.", petit))
-    el += [Paragraph("Synthèse", h2), table([["Indicateur", "Montant"],
-           ["Frais bancaires", f(ind["frais"])], ["Agios et intérêts débiteurs", f(ind["agios"])],
-           ["Total charges bancaires", f(ind["charges_bancaires"])], ["Encaissements bancaires", f(ind["entrees"])],
-           ["Décaissements bancaires", f(ind["sorties"])], ["Suspens ouverts", f(ind["suspens_montant"])],
-           ["À identifier (4711)", f(ind["a_identifier"])]], [90 * mm, 50 * mm])]
-    el += [Paragraph("Rapprochements", h2), table(
-        [["Compte", "Période", "Statut", "Solde banque", "Solde compta", "Écart", "Pointage", "Suspens"]]
-        + [[x["compte"][:22], f"{d(x['debut'])} → {d(x['fin'])}", x["statut"], f(x["solde_banque"]),
-            fmt_montant(Decimal(str(x["solde_compta"] or 0)), 2), fmt_montant(Decimal(str(x["ecart"])), 2),
-            pct(x["taux_pointage"]), str(x["nb_suspens"])] for x in a["periodes"]],
-        [36 * mm, 37 * mm, 17 * mm, 21 * mm, 23 * mm, 12 * mm, 15 * mm, 13 * mm], droite_depuis=3)]
-    if a["frais_mois"]:
-        dessin = Drawing(180 * mm, 62 * mm)
-        g = VerticalBarChart()
-        g.x, g.y, g.width, g.height = 12 * mm, 10 * mm, 160 * mm, 45 * mm
-        g.data = [[float(x[FRAIS]) for x in a["frais_mois"]], [float(x[AGIOS]) for x in a["frais_mois"]]]
-        g.categoryAxis.categoryNames = [m_fr(x["mois"]).replace(" 20", " ") for x in a["frais_mois"]]
-        g.categoryAxis.labels.fontSize = g.valueAxis.labels.fontSize = 7
-        g.valueAxis.labelTextFormat = lambda v: f"{v / 1000:.0f} k" if v >= 1000 else f"{v:.0f}"
-        g.valueAxis.valueMin = 0
-        g.groupSpacing, g.barSpacing = 6, 1
-        g.bars[0].fillColor, g.bars[1].fillColor = colors.HexColor("#2a78d6"), colors.HexColor("#eb6834")
-        g.bars.strokeWidth = 0
-        g.valueAxis.gridStrokeColor = colors.HexColor("#E2E6DD")
-        g.valueAxis.visibleGrid = True
-        dessin.add(g)
-        texte = colors.HexColor("#" + GRIS)  # légende : pastille de couleur, texte neutre (lisibilité)
-        for x0, nom, coul in ((12, FRAIS, "#2a78d6"), (55, AGIOS, "#eb6834")):
-            dessin.add(Rect(x0 * mm, 57.6 * mm, 2.6 * mm, 2.6 * mm, fillColor=colors.HexColor(coul), strokeWidth=0))
-            dessin.add(String((x0 + 4) * mm, 58 * mm, nom, fontSize=7.5, fillColor=texte))
-        el += [Paragraph("Frais et agios bancaires par mois", h2), dessin, table(
-            [["Mois", FRAIS, AGIOS, "Total"]]
-            + [[m_fr(x["mois"]), f(x[FRAIS]), f(x[AGIOS]), f(x[FRAIS] + x[AGIOS])] for x in a["frais_mois"]]
-            + [["Total", f(ind["frais"]), f(ind["agios"]), f(ind["charges_bancaires"])]],
-            [30 * mm, 40 * mm, 50 * mm, 40 * mm], totaux=True)]
-    if a["flux_mois"]:
-        el += [Paragraph("Encaissements et décaissements bancaires par mois", h2), table(
-            [["Mois", "Encaissements", "Décaissements", "Solde des flux"]]
-            + [[m_fr(x["mois"]), f(x["entrees"]), f(x["sorties"]), f(x["entrees"] - x["sorties"])] for x in a["flux_mois"]],
-            [30 * mm, 45 * mm, 45 * mm, 45 * mm])]
-    el.append(Paragraph("Suspens ouverts en fin de période", h2))
-    el.append(table([["Compte", "Côté", "Date", "Libellé", "Montant", "Ancienneté"]]
-                    + [[x["compte"][:20], x["cote"], d(x["date"]), x["libelle"][:44], f(x["montant"]),
-                        f"{x['anciennete']} j" if x["anciennete"] is not None else ""] for x in a["suspens"]],
-                    [30 * mm, 22 * mm, 18 * mm, 70 * mm, 24 * mm, 18 * mm], droite_depuis=4) if a["suspens"]
-              else Paragraph("Aucun suspens ouvert.", corps))
-    el += [Spacer(1, 8), Paragraph("Périmètre : comptes de banque rapprochés dans Easy Rappro. Les frais retenus à "
-                                   "l'intérieur d'un virement sont comptés dans les frais, pas une seconde fois dans "
-                                   "les décaissements. Ce dossier n'est pas une analyse financière de l'entreprise.",
-                                   petit)]
-    SimpleDocTemplate(str(chemin), pagesize=A4, leftMargin=15 * mm, rightMargin=15 * mm, topMargin=15 * mm,
-                      bottomMargin=18 * mm, title="Dossier de rapprochement").build(el, onFirstPage=pied,
-                                                                                    onLaterPages=pied)
     return chemin

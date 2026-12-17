@@ -144,6 +144,8 @@ def test_parcours_utilisateur(page, url):
     page.wait_for_selector("#g-frais svg")
     page.locator("#g-flux .cible").first.hover()
     page.wait_for_selector("#g-flux .infobulle:not([hidden])")
+    page.locator("[data-conc]").first.click()
+    page.wait_for_selector("[data-conc-detail='0']:not([hidden])")
     page.select_option("#tcd-l", "categorie")
     page.wait_for_selector("#tcd tr.total")
     page.go_back()

@@ -285,6 +285,17 @@ Si elle la trouve, elle crée les pointages `frais` des quasi-correspondances re
 - `lignes_plates` : une ligne par opération réelle, sans les reports `R*` (déjà comptés dans la période précédente), avec ses dimensions (compte, période, statut, mois, côté, sens, catégorie, compte comptable, traitement, lettrage). La catégorie vient du classement, sinon de la règle spécifique qui s'applique (pour les frais pointés dans un `frais_global`), sinon « Opérations rapprochées » ou « à identifier ».
 - Frais : lignes de frais et d'agios du relevé + frais retenus dans des virements (pointages `frais`), au mois de l'opération ; ils ne sont pas ajoutés aux décaissements (déjà dans le virement). Vérifié sur deux dossiers réels (hors dépôt) : totaux égaux, au franc, aux écritures de frais et d'agios du comptable.
 - Graphiques en SVG sans bibliothèque (hors ligne) : colonnes ≤ 24 px, extrémité arrondie, 2 px de surface entre segments, grille en filet, infobulle par mois, légende toujours présente. Couleurs bleu / orange de la palette de référence, validées (CVD, contraste) en clair et en sombre, en jetons `--serie-1` / `--serie-2`.
+- **Concordance des flux (`concordance`)** : pour chaque mois, mouvements banque et compte 52 ; l'écart net du mois est décomposé exactement. Pour chaque pointage, contribution d'un mois = flux banque du mois − flux compta du mois. Elle est classée `global` (pointage `frais_global`), `anterieur` (report `R*`), `decalage` (mois différents) ou `montant`. Les lignes non pointées complètent : `non_compta` côté banque, `suspens` côté compta. Vérifié sur deux dossiers réels : somme des causes égale à l'écart pour les dix mois.
+- `soldes_fin_de_mois` (ouverture + mouvements cumulés, reportés sur les mois sans mouvement), `delais` (rapprochements 1 pour 1), `nature` (d'après le libellé, indicative), ancienneté des suspens par tranches, dix opérations les plus importantes.
+- **`constats`** : texte d'expert généré à partir des chiffres seulement (aucun constat sans donnée) : charges bancaires, frais comptabilisés en une fois (écart cumulé maximal), décalages de période, opérations non comptabilisées, délais, suspens, statut.
+- **Dossier PDF (`dossier.py`)** : charte documents-pro, thème Facil (couleurs, Poppins et Inter embarquées sous licence OFL dans `web/assets/dossier`), mise en page du modèle Studio Facil :
+  - couverture (logo du logiciel, surtitre, titre bicolore, blocs entreprise et périmètre, bandeau en dégradé) ;
+  - en-tête des pages : icône, titre, rubrique dessinée en fin de page (`onPageEnd`) ;
+  - pied : coordonnées saisies de l'entreprise utilisatrice, aucune sinon ; pagination `n / N` par `Canevas` ;
+  - **orientation automatique** par section (`PageTemplate` portrait et paysage, `NextPageTemplate`) : paysage pour les flux et les charges au-delà de 6 mois ;
+  - chaque figure a son titre numéroté, sa légende (pastille et texte neutre), « Comment lire », sa source et un commentaire ;
+  - les glyphes absents des polices (`→`, espace fine insécable) sont remplacés (`_t`).
+- `chemin_ressource` cherche aussi à côté du paquet : en exécution depuis les sources, le logo et les polices étaient introuvables.
 - Mesuré et écarté (1.2.5) : reconnaître les pages « état » par une lecture rapide à 100 dpi est exact (30/30) mais coûte 60 % d'une lecture complète ; le total serait plus lent.
 
 ## 6. Tâche d'analyse et concurrence
