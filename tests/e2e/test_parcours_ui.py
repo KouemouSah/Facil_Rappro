@@ -139,6 +139,16 @@ def test_parcours_utilisateur(page, url):
     page.click("[data-onglet=journal]")
     page.wait_for_selector("td:has-text('correction de ligne')")
 
+    # Analyse : graphiques, infobulle au survol, tableau croisé.
+    page.goto(url + "/#analyse")
+    page.wait_for_selector("#g-frais svg")
+    page.locator("#g-flux .cible").first.hover()
+    page.wait_for_selector("#g-flux .infobulle:not([hidden])")
+    page.select_option("#tcd-l", "categorie")
+    page.wait_for_selector("#tcd tr.total")
+    page.go_back()
+    page.wait_for_selector(".onglets")
+
     page.click("#valider")
     page.fill("#v-user", "Testeur E2E")
     if page.locator("#v-force").count():

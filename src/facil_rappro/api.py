@@ -608,6 +608,64 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         return [suivant.id]
 
     # ── Historique et fichiers produits ──
+    def sessions_analyse(comptes: str, du: str, au: str, brouillons: bool):
+        from datetime import date as _date
+
+        try:
+            d1 = _date.fromisoformat(du) if du else None
+            d2 = _date.fromisoformat(au) if au else None
+        except ValueError as e:
+            raise HTTPException(400, "Date invalide (AAAA-MM-JJ).") from e
+        voulus = {c for c in comptes.split(",") if c} if comptes else None
+        out = []
+        for x in esp.stockage.sessions():
+            if x["statut"] != "valide" and not brouillons:
+                continue
+            if voulus is not None and x["compte_id"] not in voulus:
+                continue
+            if (d2 and x["debut"] and x["debut"] > d2.isoformat()) or (d1 and x["fin"] and x["fin"] < d1.isoformat()):
+                continue
+            try:
+                out.append(session_depuis_json(esp.stockage.session(x["id"]) or {}))
+            except Exception:  # brouillon illisible : ignoré dans l'analyse
+                continue
+        return out, d1, d2
+
+    @app.get("/api/analyse")
+    def api_analyse(comptes: str = "", du: str = "", au: str = "", brouillons: bool = True):
+        """Tableau de bord : rapprochements des comptes et de la période choisis (brouillons inclus par défaut)."""
+        from .analyse import analyser
+
+        sessions, d1, d2 = sessions_analyse(comptes, du, au, brouillons)
+        a = analyser(sessions, esp.stockage.parametres(), d1, d2)
+        a["comptes"] = [{"id": c.id, "intitule": c.intitule or c.numero_bancaire or c.compte_comptable}
+                        for c in esp.stockage.comptes()]
+        annees = sorted({(x["debut"] or "")[:4] for x in esp.stockage.sessions() if x["debut"]} - {""}, reverse=True)
+        a["annees"] = annees
+        return a
+
+    @app.get("/api/analyse/dossier.{ext}")
+    def api_dossier(ext: str, comptes: str = "", du: str = "", au: str = "", brouillons: bool = True):
+        """Dossier de rapprochement de la période (PDF à remettre, Excel avec les données pour tableaux croisés)."""
+        from .analyse import analyser, dossier_excel, dossier_pdf
+
+        if ext not in ("pdf", "xlsx"):
+            raise HTTPException(404, "Format inconnu")
+        sessions, d1, d2 = sessions_analyse(comptes, du, au, brouillons)
+        a = analyser(sessions, esp.stockage.parametres(), d1, d2)
+        fd, nom = tempfile.mkstemp(prefix="facil_rappro_dossier_", suffix="." + ext)
+        os.close(fd)
+        sortie = Path(nom)
+        ent = esp.stockage.entreprise()
+        if ext == "pdf":
+            dossier_pdf(a, ent, sortie, d1, d2)
+        else:
+            dossier_excel(a, ent, sortie, d1, d2)
+        suffixe = f"{du or 'debut'}_{au or 'fin'}"
+        return FileResponse(sortie, filename=f"Dossier_rapprochement_{suffixe}.{ext}",
+                            content_disposition_type="inline" if ext == "pdf" else "attachment",
+                            background=BackgroundTask(sortie.unlink, missing_ok=True))
+
     @app.get("/api/rapprochements")
     def rapprochements():
         """Sélecteur rapide (en-tête de toutes les pages) : brouillons avec leur état, puis derniers validés."""
