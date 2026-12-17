@@ -15,7 +15,9 @@ import urllib.request
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import TimeoutError as PlaywrightTimeout
+
+# Bibliothèque des tests de navigateur : absente de la construction de l'installateur, qui ne lance pas ces tests.
+PlaywrightTimeout = pytest.importorskip("playwright.sync_api").TimeoutError
 
 pytestmark = pytest.mark.e2e
 FIX = Path(__file__).parent.parent / "fixtures"
