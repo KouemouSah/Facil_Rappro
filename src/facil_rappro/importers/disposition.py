@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import Decimal
 from statistics import median
 
@@ -262,6 +263,26 @@ RE_DATE_TRONQUEE = re.compile(r"(?=.*\d)(?=.*[/.\-])\S{2,10}")
 RE_DATE_ENTIERE = re.compile(r"\d{2}[/.\-]\d{2}[/.\-]\d{2,4}")
 
 
+def reconstituer_date(fragment: str, d_val):
+    """« 6/08/2026 » avec une date de valeur au 25/08 : le scan a gardé le chiffre des unités du jour ; parmi le 6,
+    le 16 et le 26 août, le 26 est le plus proche de la date de valeur. Sans chiffre du jour lisible, ou si aucun
+    candidat n'est à moins de 10 jours, la date de valeur est retenue."""
+    m = re.search(r"(?<!\d)(\d)[/.\-](\d{2})[/.\-](\d{4})$", fragment.strip())
+    if not m or d_val is None:
+        return d_val
+    unite, mois, annee = int(m[1]), int(m[2]), int(m[3])
+    candidats = []
+    for jour in (unite, 10 + unite, 20 + unite, 30 + unite):
+        try:
+            candidats.append(date(annee, mois, jour))
+        except ValueError:
+            continue
+    if not candidats:
+        return d_val
+    meilleur = min(candidats, key=lambda d: (abs((d - d_val).days), d))
+    return meilleur if abs((meilleur - d_val).days) <= 10 else d_val
+
+
 def _date_tronquee(mots: list[Mot], entete: EnTete) -> Mot | None:
     """Mot de la colonne Date qui ressemble à une date amputée (bord du scan). N'a de sens que si le tableau a une
     colonne Date de valeur, qui fournit alors la date de remplacement. Le mot doit être dans la colonne Date
@@ -367,8 +388,10 @@ def extraire_lignes(rangs: list[list[Mot]], entete: EnTete, cote: Cote, page: in
         d_val = dates[1][1] if len(dates) > 1 else None
         alertes = []
         if tronquee is not None:
-            d_op = d_val = valeurs[0]
-            alertes.append("date d'opération rognée au scan : date de valeur retenue")
+            d_val = valeurs[0]
+            d_op = reconstituer_date(tronquee.texte, d_val)
+            alertes.append("date d'opération reconstituée (rognée au scan)" if d_op != d_val
+                           else "date d'opération rognée au scan : date de valeur retenue")
         if RE_SOLDE.match(compact(libelle)) and not ({"debit", "credit", "montant"} & montants.keys()):
             solde = _solde(montants, cote)
             if solde is not None:

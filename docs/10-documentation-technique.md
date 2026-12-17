@@ -190,6 +190,10 @@ Les étapes clés :
 
 4e. **Notes de lecture.** Chaque document porte `notes` (pages ignorées et pourquoi, pages sans opération, relectures) et `rotations` (rotation appliquée par page, réutilisée pour afficher la page à l'endroit).
 
+4i. **Ligne « à vérifier » (1.2.5).** `Ligne.a_verifier` n'est vrai que si une alerte porte sur le montant ; les alertes de date (`ALERTES_DE_DATE`) font une « date déduite » (`Ligne.date_deduite`), information sans effet sur C3c/C4c. `reconstituer_date` reprend le chiffre des unités du jour visible (« 6/08/2026 ») et choisit le jour le plus proche de la date de valeur (10 jours au plus). Sur les dossiers réels de référence : 76 lignes « à vérifier » avant, 2 après (les deux dont le montant a été corrigé par le solde).
+
+4j. **Versions conservées (1.2.5).** Quand les exemplaires d'un document diffèrent, `un_seul_exemplaire` les garde tous dans `Releve.exemplaires` (lignes sérialisées, soldes, totaux, pages) avec `exemplaire_retenu`, pour `changer_exemplaire`.
+
 4b. **Scan rogné (1.2.3).** Quand le bord du scan ampute la date d'opération (« /10/2026 », « 6/08/2026 » pour 26/08), la ligne était perdue ou mal datée. Si le tableau a une colonne Date de valeur, `_date_tronquee` retient la date de valeur, et la ligne porte l'alerte « date d'opération rognée au scan ». Une date entière (deux chiffres pour le jour) n'est jamais remplacée. La période « du … au … » peut aussi être lue dans un libellé (« AGIOS DU 01/08 AU 31/08 ») quand l'en-tête est rogné : `lire_fichier` l'étend alors jusqu'à la dernière opération lue, avec une alerte.
 
 5. **Documents multiples.** Les pages sont regroupées par nature. Une page sans en-tête reprend les colonnes de la précédente, mais pas son ordonnée : la lecture part du « report de solde » s'il existe, sinon du haut de la page. Avant, une première opération située plus haut que l'en-tête de la page 1 était perdue. Les pages d'états déjà établis sont ignorées (`page_ignoree`, tolérante aux confusions d'OCR : « RAPPR0CHEMENT »). Le PDF est toujours refermé après lecture : sous Windows, un fichier resté ouvert ne pouvait plus être retiré (`WinError 32`), et `DELETE /api/fichiers` renvoie désormais 409 avec un message clair si le fichier est ouvert ailleurs.
@@ -268,10 +272,31 @@ où `incohérence(doc) = clôture lue − (ouverture lue + Σ flux des lignes pr
 
 Si elle la trouve, elle crée les pointages `frais` des quasi-correspondances retenues, puis un pointage `frais_global` (`couvre` = ces pointages `frais`) : `ecarts_frais` ignore les frais couverts, les lignes de frais ne sont plus proposées en écritures, et `analyse_ecart` compense l'écart du `frais_global` par celui des frais couverts. Une égalité au centime est une preuve aussi forte qu'un pointage au montant exact ; sinon, rien n'est automatique. Sur un dossier réel (hors dépôt), l'écriture « agios + frais » du comptable valait exactement 14 lignes de frais plus 4 frais retenus dans des virements : le rapprochement est complet, sans écriture proposée en double.
 
+**Chaînage des périodes (1.2.5).** À la validation, `chainer_suivant` cherche le brouillon du même compte dont la période commence après celle validée (le plus proche) et lui applique `rattacher_precedent` : reports `R*` retirés puis réinsérés depuis le report validé, écart d'ouverture recalculé, pointage relancé, trace. Sans cela, le résultat dépendait de l'ordre de travail.
+
 `verifications()` liste ce qui ne change pas l'écart mais fausserait les écritures :
 - quasi-correspondances (même sens, ≤ 3 %, ≤ 7 jours), avec proposition « Pointer avec frais » si la banque a débité plus ;
 - écriture comptable globale de frais (agios, frais, commissions) dont le montant est entre la moitié et le double des frais bancaires proposés ;
 - opérations au compte d'attente 4711.
+
+### 5.y Analyse multi-périodes (`analyse.py`, 1.2.5)
+
+- `retenir` : une seule période par compte et par intervalle (validée d'abord, sinon le brouillon le plus récent), pour ne jamais compter deux fois les mêmes opérations.
+- `lignes_plates` : une ligne par opération réelle, sans les reports `R*` (déjà comptés dans la période précédente), avec ses dimensions (compte, période, statut, mois, côté, sens, catégorie, compte comptable, traitement, lettrage). La catégorie vient du classement, sinon de la règle spécifique qui s'applique (pour les frais pointés dans un `frais_global`), sinon « Opérations rapprochées » ou « à identifier ».
+- Frais : lignes de frais et d'agios du relevé + frais retenus dans des virements (pointages `frais`), au mois de l'opération ; ils ne sont pas ajoutés aux décaissements (déjà dans le virement). Vérifié sur deux dossiers réels (hors dépôt) : totaux égaux, au franc, aux écritures de frais et d'agios du comptable.
+- Graphiques en SVG sans bibliothèque (hors ligne) : colonnes ≤ 24 px, extrémité arrondie, 2 px de surface entre segments, grille en filet, infobulle par mois, légende toujours présente. Couleurs bleu / orange de la palette de référence, validées (CVD, contraste) en clair et en sombre, en jetons `--serie-1` / `--serie-2`.
+- **Concordance des flux (`concordance`)** : pour chaque mois, mouvements banque et compte 52 ; l'écart net du mois est décomposé exactement. Pour chaque pointage, contribution d'un mois = flux banque du mois − flux compta du mois. Elle est classée `global` (pointage `frais_global`), `anterieur` (report `R*`), `decalage` (mois différents) ou `montant`. Les lignes non pointées complètent : `non_compta` côté banque, `suspens` côté compta. Vérifié sur deux dossiers réels : somme des causes égale à l'écart pour les dix mois.
+- `soldes_fin_de_mois` (ouverture + mouvements cumulés, reportés sur les mois sans mouvement), `delais` (rapprochements 1 pour 1), `nature` (d'après le libellé, indicative), ancienneté des suspens par tranches, dix opérations les plus importantes.
+- **`constats`** : texte d'expert généré à partir des chiffres seulement (aucun constat sans donnée) : charges bancaires, frais comptabilisés en une fois (écart cumulé maximal), décalages de période, opérations non comptabilisées, délais, suspens, statut.
+- **Dossier PDF (`dossier.py`)** : charte documents-pro, thème Facil (couleurs, Poppins et Inter embarquées sous licence OFL dans `web/assets/dossier`), mise en page du modèle Studio Facil :
+  - couverture (logo du logiciel, surtitre, titre bicolore, blocs entreprise et périmètre, bandeau en dégradé) ;
+  - en-tête des pages : icône, titre, rubrique dessinée en fin de page (`onPageEnd`) ;
+  - pied : coordonnées saisies de l'entreprise utilisatrice, aucune sinon ; pagination `n / N` par `Canevas` ;
+  - **orientation automatique** par section (`PageTemplate` portrait et paysage, `NextPageTemplate`) : paysage pour les flux et les charges au-delà de 6 mois ;
+  - chaque figure a son titre numéroté, sa légende (pastille et texte neutre), « Comment lire », sa source et un commentaire ;
+  - les glyphes absents des polices (`→`, espace fine insécable) sont remplacés (`_t`).
+- `chemin_ressource` cherche aussi à côté du paquet : en exécution depuis les sources, le logo et les polices étaient introuvables.
+- Mesuré et écarté (1.2.5) : reconnaître les pages « état » par une lecture rapide à 100 dpi est exact (30/30) mais coûte 60 % d'une lecture complète ; le total serait plus lent.
 
 ## 6. Tâche d'analyse et concurrence
 
@@ -297,6 +322,9 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | PUT | `/api/sessions/{sid}/lignes/{lid}` | Correction d'une ligne lue (`date`, `date_valeur`, `libelle`, `piece`, `reference`, `debit`, `credit`) ; `{}` la confirme (`verifiee`). Montant ou date changés : lettrage défait puis pointage relancé. 400 si valeur illisible ou débit et crédit à la fois |
 | POST | `/api/sessions/{sid}/lignes` | `{cote, date, debit|credit, …}` → ligne ajoutée à la main (`MB1`, `MC1`…), pointage relancé |
 | DELETE | `/api/sessions/{sid}/lignes/{lid}` | Suppression d'une ligne lue par erreur ; valeurs tracées dans le journal |
+| POST | `/api/sessions/{sid}/lignes/confirmer` | `{ids}` → confirmation en lot (`confirmer_lignes`, une trace « lignes confirmées ») |
+| POST | `/api/sessions/{sid}/exemplaire` | `{cote, index}` → rapprocher une autre version du document (`changer_exemplaire`) : lignes, soldes (recalculés par `reparer_par_solde` s'ils ne sont pas imprimés) et totaux de cette version ; pointages et classements de ce côté refaits ; trace « exemplaire changé » |
+| GET | `/api/nouveautes` | Nouveautés de la version installée (`nouveautes.py`) et si elles ont été vues ; `POST /api/nouveautes/vues` les marque vues |
 | PUT | `/api/sessions/{sid}/soldes` | `{cote, solde_ouverture?, solde_cloture?}` → soldes mal lus |
 | GET | `/api/sessions/{sid}/page?cote=&page=` | Image PNG (110 dpi) de la page de la pièce, tournée comme à la lecture (`Releve.rotations`). Seules les pièces du rapprochement sont servies, retrouvées par leur nom dans l'espace si elles ont été rangées ; 404 sinon |
 | POST | `/api/sessions/{sid}/classer` | `{ligne | lignes, categorie?, compte?, libelle?, action?, memoriser?}` |
@@ -308,6 +336,9 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | POST | `/api/sessions/{sid}/valider` | `{utilisateur?}` → livrables, archivage, `audit.json`, report ; 400 si déjà validé |
 | POST | `/api/analyser/annuler` | Annule l'analyse en cours : arrêt entre deux pages (`AnalyseAnnulee` levée par le suivi de progression), rien n'est mis en cache. `DELETE /api/fichiers` pendant une analyse l'annule et attend son arrêt (90 s au plus) avant de retirer le fichier ; un fichier retiré avant son tour est ignoré |
 | GET | `/api/historique` | Rapprochements validés et leurs livrables |
+| GET | `/api/analyse?comptes=&du=&au=&brouillons=` | Tableau de bord (`analyse.analyser`) sur les rapprochements dont la période croise l'intervalle, des comptes choisis ; brouillons inclus par défaut. 400 si date invalide |
+| GET | `/api/analyse/dossier.pdf` · `dossier.xlsx` | Dossier annuel (mêmes paramètres) : PDF à remettre (`dossier_pdf`), Excel avec feuille « Données » en tableau Excel nommé `Operations` (`dossier_excel`) ; fichier temporaire supprimé après envoi |
+| GET | `/api/rapprochements` | Sélecteur de l'en-tête : brouillons (avec `statut_ecart`, `ecart`, `a_traiter`, `devise`, calculés par `etat`) puis les 8 derniers validés |
 | GET | `/api/telecharger?chemin=` | Téléchargement d'un fichier de l'espace |
 | POST | `/api/ouvrir` | `{chemin}` (défaut : racine de l'espace) → ouvre un dossier ou un fichier dans l'Explorateur, ramené au premier plan (`systeme.py`) |
 | POST | `/api/ouvrir-lien` | `{url}` → ouvre un lien externe (`https`, `http`, `mailto` uniquement ; 400 sinon) dans le navigateur par défaut |

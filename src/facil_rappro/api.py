@@ -31,6 +31,8 @@ from .moteur import (
     Compte,
     Regle,
     ajouter_ligne,
+    changer_exemplaire,
+    confirmer_lignes,
     controles,
     depointer,
     etat,
@@ -38,6 +40,7 @@ from .moteur import (
     modifier_soldes,
     nouvelle_session,
     pointer_manuellement,
+    rattacher_precedent,
     reclasser,
     relancer,
     report_ouverture,
@@ -58,7 +61,9 @@ HOTES_AUTORISES = {"127.0.0.1", "localhost"}
 def chemin_ressource(relatif: str) -> Path:
     """Ressource embarquée (fonctionne aussi dans l'exécutable PyInstaller)."""
     base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent.parent.parent))
-    for cand in (base / relatif, Path(__file__).parent / relatif, Path.cwd() / relatif):
+    # Exécutable (_MEIPASS), paquet installé ou sources : « facil_rappro/... » est relatif au dossier parent du paquet.
+    for cand in (base / relatif, Path(__file__).parent.parent / relatif, Path(__file__).parent / relatif,
+                 Path.cwd() / relatif):
         if cand.exists():
             return cand
     return base / relatif
@@ -163,16 +168,22 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         for f, cote in esp.fichiers_a_traiter():
             from .importers import empreinte
 
-            h = empreinte(f)
+            try:
+                h = empreinte(f)
+                info_fichier = f.stat()
+            except OSError:
+                # Fichier supprimé ou déplacé (Explorateur) entre la liste et la lecture : on l'ignore, sans erreur.
+                continue
             rel = esp.stockage.cache_lire(h)
             cache_noms[str(f)] = h
             fichiers.append({
-                "chemin": str(f), "nom": f.name, "dossier": cote, "taille": f.stat().st_size,
-                "modifie": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes"),
+                "chemin": str(f), "nom": f.name, "dossier": cote, "taille": info_fichier.st_size,
+                "modifie": datetime.fromtimestamp(info_fichier.st_mtime).isoformat(timespec="minutes"),
                 "lu": rel is not None,
                 "documents": [{"cote": r.cote, "compte": r.numero_compte, "debut": en_json(r.debut), "fin": en_json(r.fin),
                                "lignes": len(r.lignes), "methode": r.methode, "alertes": r.alertes,
-                               "a_verifier": sum(1 for x in r.lignes if x.alertes and not x.verifiee),
+                               "a_verifier": sum(1 for x in r.lignes if x.a_verifier),
+                               "dates_deduites": sum(1 for x in r.lignes if x.date_deduite),
                                "notes": r.notes} for r in (rel or [])],
             })
         brouillons = esp.stockage.sessions("brouillon")
@@ -412,6 +423,16 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         """Corrige une ligne mal lue (date, libellé, débit, crédit…) ou la confirme telle quelle ({})."""
         return corriger(sid, lambda s, p: modifier_ligne(s, lid, corps, p))
 
+    @app.post("/api/sessions/{sid}/exemplaire")
+    def api_exemplaire(sid: str, corps: dict = Body(...)):
+        """{cote, index} : rapprocher une autre version du document trouvée dans le même PDF."""
+        return corriger(sid, lambda s, p: changer_exemplaire(s, corps.get("cote", ""), int(corps.get("index", -1)), p))
+
+    @app.post("/api/sessions/{sid}/lignes/confirmer")
+    def api_confirmer_lignes(sid: str, corps: dict = Body(...)):
+        """Confirme en une fois les lignes vérifiées par l'utilisateur ({ids: [...]})."""
+        return corriger(sid, lambda s, p: confirmer_lignes(s, list(corps.get("ids") or [])))
+
     @app.post("/api/sessions/{sid}/lignes")
     def api_ajouter_ligne(sid: str, corps: dict = Body(...)):
         return corriger(sid, lambda s, p: ajouter_ligne(s, corps.get("cote", ""), corps, p))
@@ -572,9 +593,101 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         donnees["produits"] = produits
         donnees["sources_archivees"] = sources
         esp.stockage.enregistrer_session(donnees, str(dossier))
-        return {"dossier": str(dossier), "produits": produits, "sources": sources}
+        chaines = chainer_suivant(s, donnees["report"])
+        return {"dossier": str(dossier), "produits": produits, "sources": sources, "chaines": chaines}
+
+    def chainer_suivant(s, report: dict) -> list[str]:
+        """Le brouillon de la période suivante du même compte, s'il existe déjà, reprend ce rapprochement."""
+        suivants = sorted((x for x in esp.stockage.sessions("brouillon")
+                           if x["compte_id"] == s.compte.id and x["debut"] and s.fin and x["debut"] > s.fin.isoformat()),
+                          key=lambda x: x["debut"])
+        if not suivants:
+            return []
+        suivant, _ = charger(suivants[0]["id"], modification=True)
+        rattacher_precedent(suivant, report, esp.stockage.parametres())
+        sauver(suivant)
+        JOURNAL.info("Rapprochement %s : précédent validé repris (%s)", suivant.id, s.id)
+        return [suivant.id]
 
     # ── Historique et fichiers produits ──
+    def sessions_analyse(comptes: str, du: str, au: str, brouillons: bool):
+        from datetime import date as _date
+
+        try:
+            d1 = _date.fromisoformat(du) if du else None
+            d2 = _date.fromisoformat(au) if au else None
+        except ValueError as e:
+            raise HTTPException(400, "Date invalide (AAAA-MM-JJ).") from e
+        voulus = {c for c in comptes.split(",") if c} if comptes else None
+        out = []
+        for x in esp.stockage.sessions():
+            if x["statut"] != "valide" and not brouillons:
+                continue
+            if voulus is not None and x["compte_id"] not in voulus:
+                continue
+            if (d2 and x["debut"] and x["debut"] > d2.isoformat()) or (d1 and x["fin"] and x["fin"] < d1.isoformat()):
+                continue
+            try:
+                out.append(session_depuis_json(esp.stockage.session(x["id"]) or {}))
+            except Exception:  # brouillon illisible : ignoré dans l'analyse
+                continue
+        return out, d1, d2
+
+    @app.get("/api/analyse")
+    def api_analyse(comptes: str = "", du: str = "", au: str = "", brouillons: bool = True):
+        """Tableau de bord : rapprochements des comptes et de la période choisis (brouillons inclus par défaut)."""
+        from .analyse import analyser
+
+        sessions, d1, d2 = sessions_analyse(comptes, du, au, brouillons)
+        a = analyser(sessions, esp.stockage.parametres(), d1, d2)
+        a["comptes"] = [{"id": c.id, "intitule": c.intitule or c.numero_bancaire or c.compte_comptable}
+                        for c in esp.stockage.comptes()]
+        annees = sorted({(x["debut"] or "")[:4] for x in esp.stockage.sessions() if x["debut"]} - {""}, reverse=True)
+        a["annees"] = annees
+        return a
+
+    @app.get("/api/analyse/dossier.{ext}")
+    def api_dossier(ext: str, comptes: str = "", du: str = "", au: str = "", brouillons: bool = True):
+        """Dossier de rapprochement de la période (PDF à remettre, Excel avec les données pour tableaux croisés)."""
+        from .analyse import analyser, dossier_excel
+        from .dossier import generer as dossier_pdf
+
+        if ext not in ("pdf", "xlsx"):
+            raise HTTPException(404, "Format inconnu")
+        sessions, d1, d2 = sessions_analyse(comptes, du, au, brouillons)
+        a = analyser(sessions, esp.stockage.parametres(), d1, d2)
+        fd, nom = tempfile.mkstemp(prefix="facil_rappro_dossier_", suffix="." + ext)
+        os.close(fd)
+        sortie = Path(nom)
+        ent = esp.stockage.entreprise()
+        if ext == "pdf":
+            dossier_pdf(a, ent, sortie, chemin_ressource("facil_rappro/web/assets/dossier"), d1, d2)
+        else:
+            dossier_excel(a, ent, sortie, d1, d2)
+        suffixe = f"{du or 'debut'}_{au or 'fin'}"
+        return FileResponse(sortie, filename=f"Dossier_rapprochement_{suffixe}.{ext}",
+                            content_disposition_type="inline" if ext == "pdf" else "attachment",
+                            background=BackgroundTask(sortie.unlink, missing_ok=True))
+
+    @app.get("/api/rapprochements")
+    def rapprochements():
+        """Sélecteur rapide (en-tête de toutes les pages) : brouillons avec leur état, puis derniers validés."""
+        p = esp.stockage.parametres()
+        out = []
+        for x in esp.stockage.sessions("brouillon") + esp.stockage.sessions("valide")[:8]:
+            d = esp.stockage.session(x["id"]) or {}
+            try:
+                s = session_depuis_json(d)
+                e = etat(s, p)
+                resume = {"statut_ecart": e["statut"], "ecart": en_json(e["ecart"]),
+                          "a_traiter": e["nb_non_pointees_banque"] + e["nb_non_pointees_compta"],
+                          "devise": s.compte.devise or s.banque.devise}
+            except Exception:  # brouillon illisible : on le liste quand même, sans résumé
+                resume = {}
+            out.append({"id": x["id"], "statut": x["statut"], "intitule": x["intitule"], "debut": x["debut"],
+                        "fin": x["fin"], "valide_le": x["valide_le"], **resume})
+        return out
+
     @app.get("/api/historique")
     def historique():
         out = []
@@ -713,6 +826,19 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     @app.post("/api/mise-a-jour/installer")
     def installer_maj():
         return mises_a_jour.telecharger_et_installer()
+
+    @app.get("/api/nouveautes")
+    def api_nouveautes():
+        """Nouveautés de la version installée, et si l'utilisateur les a déjà vues."""
+        from .nouveautes import nouveautes
+
+        return {"version": __version__, "points": nouveautes(__version__),
+                "deja_vues": esp.stockage.lire("nouveautes_vues", "") == __version__}
+
+    @app.post("/api/nouveautes/vues")
+    def api_nouveautes_vues():
+        esp.stockage.ecrire("nouveautes_vues", __version__)
+        return {"ok": True}
 
     @app.post("/api/au-revoir")
     def au_revoir():

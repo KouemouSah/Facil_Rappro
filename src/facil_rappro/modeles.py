@@ -43,6 +43,23 @@ class Ligne:
     def montant(self) -> Decimal:
         return abs(self.flux)
 
+    @property
+    def date_deduite(self) -> bool:
+        return any(a.startswith(ALERTES_DE_DATE) for a in self.alertes)
+
+    @property
+    def a_verifier(self) -> bool:
+        """Une ligne n'est « à vérifier » que si son MONTANT est incertain. Une date d'opération rognée au scan,
+        dont le montant est confirmé par le solde courant, est une information (« date déduite »), pas une alerte :
+        elle ne change que la fenêtre de pointage, pas l'état."""
+        if self.verifiee:
+            return False
+        return any(not a.startswith(ALERTES_DE_DATE + ALERTES_INFO) for a in self.alertes)
+
+
+ALERTES_DE_DATE = ("date d'opération",)
+ALERTES_INFO = ("reporté de la période précédente",)
+
 
 @dataclass
 class Releve:
@@ -66,6 +83,8 @@ class Releve:
     pages: list[int] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # décisions de lecture par page (ignorée, sans opération…)
     rotations: dict[str, int] = field(default_factory=dict)  # n° de page → rotation appliquée pour la lire
+    exemplaires: list[dict] = field(default_factory=list)  # versions différentes du document dans le même PDF
+    exemplaire_retenu: int = 0
 
     def total_flux(self) -> Decimal:
         return sum((ligne.flux for ligne in self.lignes), ZERO)
@@ -78,6 +97,8 @@ def en_json(obj: Any) -> Any:
         if isinstance(obj, Ligne):
             d["flux"] = obj.flux
             d["montant"] = obj.montant
+            d["a_verifier"] = obj.a_verifier
+            d["date_deduite"] = obj.date_deduite
         return en_json(d)
     if isinstance(obj, dict):
         return {k: en_json(v) for k, v in obj.items()}
