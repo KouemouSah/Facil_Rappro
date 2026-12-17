@@ -236,6 +236,7 @@ async function route() {
     if (vue === "historique") return await vueHistorique();
     if (vue === "parametres") return await vueParametres();
     if (vue === "aide") return await vueAide();
+    if (vue === "analyse") return await vueAnalyse();
     return await vueAccueil();
   } catch (e) {
     // Jamais de page blanche : on dit ce qui s'est passé et on propose de recharger.
@@ -1210,6 +1211,183 @@ function afficherMaj(m) {
     const r = await action(() => api("POST", "/api/mise-a-jour/installer"));
     toast(r.message, r.ok ? "ok" : "");
   });
+}
+
+/* ── Analyse : tableau de bord et dossier annuel ────────────────────────────
+   Données : les rapprochements eux-mêmes (comptes de banque), pas la comptabilité entière. */
+const compact = (v) => {
+  const a = Math.abs(v);
+  if (a >= 1e6) return (v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M";
+  if (a >= 1e4) return Math.round(v / 1e3).toLocaleString("fr-FR") + " k";
+  return Math.round(v).toLocaleString("fr-FR");
+};
+const moisCourt = (m) => (m ? `${m.slice(5, 7)}/${m.slice(2, 4)}` : "");
+const moisLong = (m) => (m ? new Date(m + "-01T12:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) : "");
+
+/* Colonnes SVG. mode « empile » : séries empilées au-dessus de la ligne de base ; mode « miroir » : série 1 au-dessus,
+   série 2 au-dessous. Marques fines (≤ 24 px), extrémité arrondie de 4 px, 2 px de surface entre segments, grille
+   en filet, infobulle au survol de toute la colonne du mois. */
+function graphiqueColonnes(cible, { mois, series, mode }) {
+  if (!mois.length) { cible.innerHTML = `<p class="muet petit">Aucune donnée sur la période.</p>`; return; }
+  const L = 600, H = 230, g = 52, d = 8, h = 16, b = 28; // repère proche de la largeur affichée : textes lisibles
+  const larg = L - g - d, bande = larg / mois.length, ep = Math.min(24, bande * 0.55);
+  const haut = mois.map((_, i) => series.filter((s) => mode === "empile" || s === series[0]).reduce((a, s) => a + Math.max(0, s.valeurs[i]), 0));
+  const bas = mois.map((_, i) => (mode === "miroir" ? Math.max(0, series[1].valeurs[i]) : 0));
+  const maxH = Math.max(1, ...haut), maxB = Math.max(0, ...bas);
+  const pas = (m) => { const p = 10 ** Math.floor(Math.log10(m)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => m / k <= 4) || 10 * p; };
+  const tick = pas(Math.max(maxH, maxB));
+  const yMaxH = Math.ceil(maxH / tick) * tick, yMaxB = mode === "miroir" ? Math.ceil(maxB / tick) * tick : 0;
+  const zone = H - h - b, base = h + zone * (yMaxH / (yMaxH + yMaxB));
+  const y = (v) => base - (v / (yMaxH + yMaxB)) * zone;
+  const arrondi = (x, y0, y1, vers) => { // rectangle de y0 (base) à y1, arrondi de 4 px à l'extrémité
+    const r = Math.min(4, Math.abs(y1 - y0) / 2, ep / 2), s = vers;
+    return `M${x},${y0} V${y1 + s * r} Q${x},${y1} ${x + r},${y1} H${x + ep - r} Q${x + ep},${y1} ${x + ep},${y1 + s * r} V${y0} Z`;
+  };
+  let marques = "";
+  mois.forEach((m, i) => {
+    const x = g + i * bande + (bande - ep) / 2;
+    let cumul = 0;
+    const empilees = mode === "empile" ? series : [series[0]];
+    empilees.forEach((s, k) => {
+      const v = Math.max(0, s.valeurs[i]);
+      if (!v) return;
+      const y0 = y(cumul) - (cumul ? 2 : 0), y1 = y(cumul + v);
+      const dernier = empilees.slice(k + 1).every((t) => !Math.max(0, t.valeurs[i]));
+      marques += dernier ? `<path d="${arrondi(x, y0, y1, 1)}" fill="${s.couleur}"/>`
+        : `<rect x="${x}" y="${y1}" width="${ep}" height="${Math.max(0, y0 - y1)}" fill="${s.couleur}"/>`;
+      cumul += v;
+    });
+    if (mode === "miroir" && bas[i]) marques += `<path d="${arrondi(x, base, y(-bas[i]), -1)}" fill="${series[1].couleur}"/>`;
+  });
+  let grille = "";
+  for (let v = -yMaxB; v <= yMaxH; v += tick) {
+    grille += `<line x1="${g}" x2="${L - d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grille)" stroke-width="${v === 0 ? 1.5 : 1}"/>
+      <text class="axe" x="${g - 8}" y="${y(v) + 4}" text-anchor="end">${compact(Math.abs(v))}</text>`;
+  }
+  const etiquettes = mois.map((m, i) => (mois.length <= 14 || i % 2 === 0
+    ? `<text class="axe" x="${g + i * bande + bande / 2}" y="${H - 8}" text-anchor="middle">${moisCourt(m)}</text>` : "")).join("");
+  const cibles = mois.map((_, i) => `<rect class="cible" data-i="${i}" x="${g + i * bande}" y="${h}" width="${bande}" height="${zone}"/>`).join("");
+  cible.innerHTML = `<div class="legende">${series.map((s) => `<span><i style="background:${s.couleur}"></i>${esc(s.nom)}</span>`).join("")}</div>
+    <div class="graphe"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="${esc(series.map((s) => s.nom).join(" et "))} par mois">${grille}${marques}${etiquettes}${cibles}</svg>
+    <div class="infobulle" hidden></div></div>`;
+  const bulle = $(".infobulle", cible), graphe = $(".graphe", cible);
+  $$(".cible", cible).forEach((r) => {
+    r.addEventListener("mousemove", (ev) => {
+      const i = +r.dataset.i, box = graphe.getBoundingClientRect();
+      bulle.innerHTML = `<b>${esc(moisLong(mois[i]))}</b>${series.map((s) => `<div><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${s.couleur};margin-right:6px"></i>${esc(s.nom)}</span><b>${fmt(s.valeurs[i], 0)}</b></div>`).join("")}`;
+      bulle.hidden = false;
+      const x = ev.clientX - box.left + 14;
+      bulle.style.left = Math.min(x, box.width - bulle.offsetWidth - 4) + "px";
+      bulle.style.top = Math.max(0, ev.clientY - box.top - bulle.offsetHeight - 10) + "px";
+    });
+    r.addEventListener("mouseleave", () => { bulle.hidden = true; });
+  });
+}
+
+/* Tableau croisé : lignes × colonnes, somme des montants ou nombre d'opérations. */
+const DIMENSIONS = { mois: "Mois", compte: "Compte", categorie: "Catégorie", cote: "Côté", sens: "Sens", traitement: "Traitement", statut: "Statut" };
+function tableauCroise(lignes, { ligne, colonne, mesure }) {
+  const cles = (k) => [...new Set(lignes.map((x) => x[k] || "—"))].sort((a, b) => String(a).localeCompare(String(b), "fr"));
+  const L = cles(ligne), C = colonne ? cles(colonne) : ["Total"];
+  const cellule = {};
+  lignes.forEach((x) => {
+    const k = `${x[ligne] || "—"}|${colonne ? x[colonne] || "—" : "Total"}`;
+    cellule[k] = (cellule[k] || 0) + (mesure === "nombre" ? 1 : Number(x.montant));
+  });
+  const val = (v) => (mesure === "nombre" ? (v || 0).toLocaleString("fr-FR") : fmt(v || 0, 0));
+  const totalC = (c) => L.reduce((a, l) => a + (cellule[`${l}|${c}`] || 0), 0);
+  const totalL = (l) => C.reduce((a, c) => a + (cellule[`${l}|${c}`] || 0), 0);
+  return `<div class="tableau-cadre" style="max-height:60vh"><table class="tcd"><thead><tr><th>${DIMENSIONS[ligne]}</th>${C.map((c) => `<th class="num">${esc(ligne === "mois" || colonne !== "mois" ? c : moisCourt(c))}</th>`).join("")}${colonne ? `<th class="num">Total</th>` : ""}</tr></thead><tbody>
+    ${L.map((l) => `<tr><td>${esc(ligne === "mois" ? moisLong(l) : l)}</td>${C.map((c) => `<td class="num">${cellule[`${l}|${c}`] ? val(cellule[`${l}|${c}`]) : ""}</td>`).join("")}${colonne ? `<td class="num"><b>${val(totalL(l))}</b></td>` : ""}</tr>`).join("")}
+    <tr class="total"><td>Total</td>${C.map((c) => `<td class="num">${val(totalC(c))}</td>`).join("")}${colonne ? `<td class="num">${val(L.reduce((a, l) => a + totalL(l), 0))}</td>` : ""}</tr>
+    </tbody></table></div>`;
+}
+
+async function vueAnalyse() {
+  const F = (S.filtreAnalyse = S.filtreAnalyse || { comptes: [], annee: "", du: "", au: "", brouillons: true,
+    tcd: { ligne: "mois", colonne: "categorie", mesure: "montant", cote: "Banque" } });
+  if (F.annee) { F.du = `${F.annee}-01-01`; F.au = `${F.annee}-12-31`; }
+  const params = new URLSearchParams({ comptes: F.comptes.join(","), du: F.du, au: F.au, brouillons: F.brouillons ? "true" : "false" });
+  const a = await api("GET", "/api/analyse?" + params);
+  const ind = a.indicateurs, dev = "XAF";
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`;
+  const tuile = (lib, val, sous) => `<div class="carte kpi"><span class="kpi-lib">${lib}</span><span class="kpi-val">${val}</span><span class="muet petit">${sous}</span></div>`;
+  $("#vue").innerHTML = `
+    <div class="ligne espace"><div><h1>Analyse des rapprochements</h1>
+      <p class="muet">Frais bancaires, flux, suspens et qualité, sur une ou plusieurs périodes et un ou plusieurs comptes. Source : les comptes de banque tels que rapprochés.</p></div>
+      <div class="ligne"><a class="btn" id="dossier-xlsx" href="/api/analyse/dossier.xlsx?${params}">Excel (tableaux croisés)</a>
+        <button class="btn btn-principal" id="dossier-pdf" type="button">Dossier annuel PDF</button></div></div>
+    <div class="carte mt filtres-analyse">
+      <label class="petit">Année <select id="fa-annee"><option value="">Toutes</option>${a.annees.map((y) => opt(y, y, F.annee)).join("")}</select></label>
+      <label class="petit">ou du <input id="fa-du" type="date" value="${esc(F.annee ? "" : F.du)}"></label>
+      <label class="petit">au <input id="fa-au" type="date" value="${esc(F.annee ? "" : F.au)}"></label>
+      <span class="filtres">${a.comptes.map((c) => `<button class="puce ${F.comptes.includes(c.id) ? "actif" : ""}" data-fa-compte="${esc(c.id)}" type="button">${esc(c.intitule)}</button>`).join("")}</span>
+      <label class="petit"><input id="fa-brouillons" type="checkbox" ${F.brouillons ? "checked" : ""}> Inclure les rapprochements en cours</label>
+    </div>
+    ${ind.nb_brouillons ? `<div class="statut-bandeau alerte mt">${ind.nb_brouillons} rapprochement(s) non validé(s) inclus : chiffres provisoires.</div>` : ""}
+    ${a.ecartees.length ? `<p class="muet petit mt">${a.ecartees.length} rapprochement(s) couvrant les mêmes mois d'un même compte non comptés deux fois (le validé, sinon le plus récent, est retenu).</p>` : ""}
+    ${!a.periodes.length ? `<div class="vide carte mt"><div class="gros">▤</div>Aucun rapprochement sur ce périmètre.</div>` : `
+    <div class="grille g4 mt">
+      ${tuile("Charges bancaires", fmt(ind.charges_bancaires, 0), `frais ${fmt(ind.frais, 0)} · agios ${fmt(ind.agios, 0)} ${dev}`)}
+      ${tuile("Encaissements", fmt(ind.entrees, 0), `décaissements ${fmt(ind.sorties, 0)} ${dev}`)}
+      ${tuile("Suspens ouverts", `${ind.suspens_nb}`, `${fmt(ind.suspens_montant, 0)} ${dev} en fin de période`)}
+      ${tuile("À identifier (4711)", fmt(ind.a_identifier, 0), `${ind.nb_periodes} période(s) · écart max ${fmt(ind.ecart_max, 2)}`)}
+    </div>
+    <div class="grille g2 mt">
+      <div class="carte"><h2>Frais et agios bancaires par mois</h2><p class="muet petit" style="margin-top:0">Frais retenus dans des virements compris.</p><div id="g-frais"></div></div>
+      <div class="carte"><h2>Encaissements et décaissements bancaires</h2><p class="muet petit" style="margin-top:0">Entrées au-dessus de la ligne, sorties en dessous.</p><div id="g-flux"></div></div>
+    </div>
+    <div class="carte mt"><h2>Rapprochements</h2><div class="tableau-cadre"><table><thead><tr><th>Compte</th><th>Période</th><th>Statut</th><th class="num">Solde banque</th><th class="num">Solde comptable</th><th class="num">Écart</th><th class="num">Pointage</th><th class="num">Suspens</th><th></th></tr></thead><tbody>
+      ${a.periodes.map((x) => `<tr><td>${esc(x.compte)}</td><td>${fdate(x.debut)} → ${fdate(x.fin)}</td><td><span class="badge ${x.statut === "Validé" ? "ok" : "info"}">${x.statut}</span></td>
+        <td class="num">${fmt(x.solde_banque, 0)}</td><td class="num">${fmt(x.solde_compta, 2)}</td><td class="num ${x.statut_ecart === "ecart" ? "neg" : ""}">${fmt(x.ecart, 2)}</td>
+        <td class="num">${Number(x.taux_pointage).toLocaleString("fr-FR")} %</td><td class="num">${x.nb_suspens}</td><td><a href="#rapprochement/${esc(x.id)}">Ouvrir</a></td></tr>`).join("")}</tbody></table></div></div>
+    <div class="carte mt"><h2>Suspens ouverts en fin de période <span class="badge">${a.suspens.length}</span></h2>
+      ${a.suspens.length ? `<div class="tableau-cadre" style="max-height:40vh"><table><thead><tr><th>Compte</th><th>Côté</th><th>Date</th><th>Libellé</th><th class="num">Montant</th><th class="num">Ancienneté</th></tr></thead><tbody>
+        ${a.suspens.map((x) => `<tr><td>${esc(x.compte)}</td><td>${x.cote}</td><td>${fdate(x.date)}</td><td class="lib">${esc(x.libelle)}</td><td class="num">${fmt(x.montant, 0)}</td><td class="num">${x.anciennete ?? ""} j${x.anciennete > 60 ? ` <span class="badge alerte">ancien</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="muet">Aucun suspens ouvert : chaque opération est rapprochée ou comptabilisée.</p>`}</div>
+    <div class="carte mt"><h2>Tableau croisé</h2>
+      <div class="filtres-analyse">
+        <label class="petit">Lignes <select id="tcd-l">${Object.entries(DIMENSIONS).map(([k, l]) => opt(k, l, F.tcd.ligne)).join("")}</select></label>
+        <label class="petit">Colonnes <select id="tcd-c"><option value="">(aucune)</option>${Object.entries(DIMENSIONS).map(([k, l]) => opt(k, l, F.tcd.colonne)).join("")}</select></label>
+        <label class="petit">Valeur <select id="tcd-m">${opt("montant", "Somme des montants", F.tcd.mesure)}${opt("nombre", "Nombre d'opérations", F.tcd.mesure)}</select></label>
+        <label class="petit">Opérations <select id="tcd-cote">${opt("Banque", "du relevé bancaire", F.tcd.cote)}${opt("Comptabilité", "du grand livre", F.tcd.cote)}${opt("", "des deux", F.tcd.cote)}</select></label>
+        <span class="muet petit">Le tableau croise les opérations elles-mêmes : les frais retenus à l'intérieur d'un virement (${fmt(ind.frais_inclus, 0)} ${dev}) sont dans le montant du virement, et comptés à part dans « Charges bancaires ». Pour aller plus loin : le classeur Excel contient toutes les opérations, prêtes pour un tableau croisé dynamique.</span>
+      </div><div id="tcd" class="mt"></div></div>`}`;
+  const relancer = () => vueAnalyse();
+  $("#fa-annee").addEventListener("change", (e) => { F.annee = e.target.value; F.du = F.au = ""; relancer(); });
+  ["du", "au"].forEach((k) => $(`#fa-${k}`).addEventListener("change", (e) => { F.annee = ""; F[k] = e.target.value; relancer(); }));
+  $("#fa-brouillons").addEventListener("change", (e) => { F.brouillons = e.target.checked; relancer(); });
+  $$("[data-fa-compte]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.faCompte;
+    F.comptes = F.comptes.includes(id) ? F.comptes.filter((x) => x !== id) : [...F.comptes, id];
+    relancer();
+  }));
+  if (DEMO) $("#dossier-xlsx").addEventListener("click", (e) => { e.preventDefault(); toast("Démo : le dossier est généré par l'application installée."); });
+  $("#dossier-pdf").addEventListener("click", () => {
+    if (DEMO) return toast("Démo : le dossier est généré par l'application installée.");
+    const url = "/api/analyse/dossier.pdf?" + params;
+    modale(`<div class="ligne espace" style="margin-right:32px"><h2 id="modale-titre" style="margin:0">Dossier de rapprochement</h2>
+        <a class="btn btn-petit" href="${url}" target="_blank" rel="noopener">Ouvrir à l'extérieur</a></div>
+      <div class="apercu-cadre mt"><div class="apercu-attente"><span class="chargement"></span> Génération du PDF…</div><iframe title="Dossier de rapprochement" src="${url}"></iframe></div>`, (m) => {
+      $(".modale-boite").classList.add("large");
+      $("iframe", m).addEventListener("load", () => $(".apercu-attente", m)?.remove());
+    });
+  });
+  if (!a.periodes.length) return;
+  const st = getComputedStyle(document.documentElement);
+  const c1 = st.getPropertyValue("--serie-1").trim(), c2 = st.getPropertyValue("--serie-2").trim();
+  graphiqueColonnes($("#g-frais"), { mois: a.frais_mois.map((x) => x.mois), mode: "empile",
+    series: a.series.map((nom, k) => ({ nom, couleur: k ? c2 : c1, valeurs: a.frais_mois.map((x) => Number(x[nom])) })) });
+  graphiqueColonnes($("#g-flux"), { mois: a.flux_mois.map((x) => x.mois), mode: "miroir",
+    series: [{ nom: "Encaissements", couleur: c1, valeurs: a.flux_mois.map((x) => Number(x.entrees)) },
+             { nom: "Décaissements", couleur: c2, valeurs: a.flux_mois.map((x) => Number(x.sorties)) }] });
+  const rendreTcd = () => {
+    const ls = a.lignes.filter((x) => !F.tcd.cote || x.cote === F.tcd.cote);
+    $("#tcd").innerHTML = tableauCroise(ls, F.tcd);
+  };
+  [["tcd-l", "ligne"], ["tcd-c", "colonne"], ["tcd-m", "mesure"], ["tcd-cote", "cote"]].forEach(([id, k]) =>
+    $("#" + id).addEventListener("change", (e) => { F.tcd[k] = e.target.value; rendreTcd(); }));
+  rendreTcd();
 }
 
 /* Une fois après chaque mise à jour : ce qui change pour l'utilisateur. */

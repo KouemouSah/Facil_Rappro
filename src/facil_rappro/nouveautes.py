@@ -7,6 +7,9 @@ from __future__ import annotations
 
 NOUVEAUTES: dict[str, list[str]] = {
     "1.2.5": [
+        "Nouveau menu « Analyse » : frais et agios bancaires par mois, encaissements et décaissements, suspens ouverts, "
+        "qualité des rapprochements, sur une ou plusieurs périodes et un ou plusieurs comptes ; tableau croisé ; "
+        "« Dossier annuel PDF » à remettre et classeur Excel prêt pour vos tableaux croisés dynamiques.",
         "Bouton « ⇄ Rapprochements » en haut de chaque page : passez d'un dossier à l'autre en un clic, avec son état "
         "(équilibré, écart, opérations à traiter). Dans un rapprochement, les flèches ◀ ▶ passent au précédent ou au "
         "suivant.",

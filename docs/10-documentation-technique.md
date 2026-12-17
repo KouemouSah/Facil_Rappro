@@ -279,6 +279,14 @@ Si elle la trouve, elle crée les pointages `frais` des quasi-correspondances re
 - écriture comptable globale de frais (agios, frais, commissions) dont le montant est entre la moitié et le double des frais bancaires proposés ;
 - opérations au compte d'attente 4711.
 
+### 5.y Analyse multi-périodes (`analyse.py`, 1.2.5)
+
+- `retenir` : une seule période par compte et par intervalle (validée d'abord, sinon le brouillon le plus récent), pour ne jamais compter deux fois les mêmes opérations.
+- `lignes_plates` : une ligne par opération réelle, sans les reports `R*` (déjà comptés dans la période précédente), avec ses dimensions (compte, période, statut, mois, côté, sens, catégorie, compte comptable, traitement, lettrage). La catégorie vient du classement, sinon de la règle spécifique qui s'applique (pour les frais pointés dans un `frais_global`), sinon « Opérations rapprochées » ou « à identifier ».
+- Frais : lignes de frais et d'agios du relevé + frais retenus dans des virements (pointages `frais`), au mois de l'opération ; ils ne sont pas ajoutés aux décaissements (déjà dans le virement). Vérifié sur deux dossiers réels (hors dépôt) : totaux égaux, au franc, aux écritures de frais et d'agios du comptable.
+- Graphiques en SVG sans bibliothèque (hors ligne) : colonnes ≤ 24 px, extrémité arrondie, 2 px de surface entre segments, grille en filet, infobulle par mois, légende toujours présente. Couleurs bleu / orange de la palette de référence, validées (CVD, contraste) en clair et en sombre, en jetons `--serie-1` / `--serie-2`.
+- Mesuré et écarté (1.2.5) : reconnaître les pages « état » par une lecture rapide à 100 dpi est exact (30/30) mais coûte 60 % d'une lecture complète ; le total serait plus lent.
+
 ## 6. Tâche d'analyse et concurrence
 
 `POST /api/analyser` démarre `analyser_fond` dans un thread *daemon*. Un verrou empêche deux analyses simultanées. L'état (`en_cours`, `message`, `avance`, `total`, `erreur`, `resultat`) est exposé par `GET /api/tache` et sondé par l'interface toutes les 1,2 s. Un fichier en erreur n'interrompt pas les autres ; il remonte dans `resultat.erreurs`. Les documents non appariés remontent dans `resultat.orphelins`.
@@ -317,6 +325,8 @@ Base : `http://127.0.0.1:<port>`. Documentation interactive : `/api/docs` (Swagg
 | POST | `/api/sessions/{sid}/valider` | `{utilisateur?}` → livrables, archivage, `audit.json`, report ; 400 si déjà validé |
 | POST | `/api/analyser/annuler` | Annule l'analyse en cours : arrêt entre deux pages (`AnalyseAnnulee` levée par le suivi de progression), rien n'est mis en cache. `DELETE /api/fichiers` pendant une analyse l'annule et attend son arrêt (90 s au plus) avant de retirer le fichier ; un fichier retiré avant son tour est ignoré |
 | GET | `/api/historique` | Rapprochements validés et leurs livrables |
+| GET | `/api/analyse?comptes=&du=&au=&brouillons=` | Tableau de bord (`analyse.analyser`) sur les rapprochements dont la période croise l'intervalle, des comptes choisis ; brouillons inclus par défaut. 400 si date invalide |
+| GET | `/api/analyse/dossier.pdf` · `dossier.xlsx` | Dossier annuel (mêmes paramètres) : PDF à remettre (`dossier_pdf`), Excel avec feuille « Données » en tableau Excel nommé `Operations` (`dossier_excel`) ; fichier temporaire supprimé après envoi |
 | GET | `/api/rapprochements` | Sélecteur de l'en-tête : brouillons (avec `statut_ecart`, `ecart`, `a_traiter`, `devise`, calculés par `etat`) puis les 8 derniers validés |
 | GET | `/api/telecharger?chemin=` | Téléchargement d'un fichier de l'espace |
 | POST | `/api/ouvrir` | `{chemin}` (défaut : racine de l'espace) → ouvre un dossier ou un fichier dans l'Explorateur, ramené au premier plan (`systeme.py`) |

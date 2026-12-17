@@ -321,6 +321,24 @@ Les dossiers « à traiter » ne contiennent plus que ce qui reste à faire.
 !!! warning "Une validation est définitive"
     Un rapprochement validé ne peut plus être modifié ni supprimé. Pour corriger, faites la régularisation sur la période suivante.
 
+## 11 bis. Analyse et dossier annuel
+
+Menu **Analyse**. Choisissez une **année** (ou des dates), un ou plusieurs **comptes**, et si les rapprochements en cours (non validés) sont inclus : leurs chiffres sont alors provisoires, et un bandeau le rappelle.
+
+| Élément | Ce qu'il montre |
+|---|---|
+| **Charges bancaires** | Frais et agios de la période, y compris les frais retenus à l'intérieur d'un virement |
+| **Frais et agios par mois** | Où partent les frais bancaires, mois par mois : base d'une négociation avec la banque |
+| **Encaissements et décaissements** | Les flux du relevé, mois par mois (entrées au-dessus, sorties en dessous) |
+| **Rapprochements** | Chaque période : soldes, écart, taux de pointage, suspens ; **Ouvrir** y mène directement |
+| **Suspens ouverts** | Ce qui reste en suspens en fin de période, du plus ancien au plus récent (au-delà de 60 jours : « ancien ») |
+| **Tableau croisé** | Lignes et colonnes au choix (mois, compte, catégorie, côté, sens, traitement, statut), somme ou nombre |
+
+**Dossier annuel PDF** : le document à remettre (clôture, commissaire aux comptes), avec la synthèse, les rapprochements de la période, les frais par mois (graphique et tableau), les flux et les suspens. **Excel (tableaux croisés)** : les mêmes tableaux, plus une feuille **Données** qui contient toutes les opérations sous forme de tableau Excel ; *Insertion → Tableau croisé dynamique* suffit pour vos propres analyses.
+
+!!! note "Ce que l'analyse couvre, et ce qu'elle ne couvre pas"
+    Elle porte sur les **comptes de banque tels que rapprochés**. Ce n'est pas une analyse financière de l'entreprise : ni chiffre d'affaires, ni charges par nature, ni analyse fiable par client ou fournisseur (les libellés bancaires sont souvent tronqués). Une période n'est complète que si tous ses mois ont été rapprochés dans Easy Rappro. Deux rapprochements qui couvrent les mêmes mois d'un même compte ne sont jamais comptés deux fois : le validé est retenu, sinon le plus récent.
+
 ## 12. Retrouver vos documents
 
 - Menu **Historique** : tous les rapprochements validés, avec leurs liens **PDF**, **Excel** et **CSV**, et 📂 pour ouvrir le dossier.
