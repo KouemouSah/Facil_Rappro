@@ -195,3 +195,11 @@ def test_rangee_chiffree_non_interpretee_signalee():
     rangs = rangees(mots)
     lignes, info = extraire_lignes(rangs, detecter_entete(rangs), "banque", 1, "B")
     assert len(lignes) == 1 and info["non_lues"] and "OPERATION SANS DATE" in info["non_lues"][0]
+
+
+def test_api_liste_des_rapprochements_pour_le_selecteur(client):  # noqa: F811
+    c, esp = client
+    sid = _analyser(c)["resultat"]["sessions"][0]
+    (x,) = c.get("/api/rapprochements").json()
+    assert x["id"] == sid and x["statut"] == "brouillon" and x["statut_ecart"] == "equilibre"
+    assert set(x) >= {"intitule", "debut", "fin", "a_traiter", "ecart", "devise"}

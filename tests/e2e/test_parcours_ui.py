@@ -15,6 +15,7 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 pytestmark = pytest.mark.e2e
 FIX = Path(__file__).parent.parent / "fixtures"
@@ -68,8 +69,16 @@ def test_parcours_utilisateur(page, url):
     page.wait_for_selector(".statut-bandeau")
     assert "Équilibré" in page.inner_text(".kpi-val + .badge, .badge.ok")
 
+    # Sélecteur de rapprochements dans l'en-tête, disponible depuis toutes les pages.
+    page.click("#sel-ouvrir")
+    page.wait_for_selector(".sel-item.actif")
+    page.keyboard.press("Escape")
     page.click("[data-onglet=ecarts]")
     page.wait_for_selector("text=D'où vient l'écart ?")
+    if page.locator("[data-aller]").count():  # « Voir » ouvre l'onglet concerné
+        page.locator("[data-aller]").first.click()
+        page.wait_for_selector(".onglet.actif:not([data-onglet=ecarts])")
+        page.click("[data-onglet=ecarts]")
     page.click("[data-fe='cote:compta']")
     assert page.locator("tr", has_text="ORDRE INCONNU").count() == 0  # opération bancaire filtrée
     page.click("[data-fe='cote:tout']")
@@ -112,7 +121,11 @@ def test_parcours_utilisateur(page, url):
     page.click("#actualiser")
     page.wait_for_selector("#connexion:not([hidden])")
     page.unroute("**/api/**")
-    page.click("#reessayer")
+    # Le premier rafraîchissement réussi retire le bandeau de lui-même ; sinon, « Réessayer » le fait.
+    try:
+        page.click("#reessayer", timeout=3000)
+    except PlaywrightTimeout:
+        pass  # bandeau déjà retiré par la reprise automatique : rien à cliquer
     page.wait_for_selector("#connexion", state="hidden")
     page.wait_for_selector(".onglets")
 
@@ -125,6 +138,18 @@ def test_parcours_utilisateur(page, url):
     page.wait_for_selector("td:has-text('LIBELLE CORRIGE E2E')")
     page.click("[data-onglet=journal]")
     page.wait_for_selector("td:has-text('correction de ligne')")
+
+    # Analyse : graphiques, infobulle au survol, tableau croisé.
+    page.goto(url + "/#analyse")
+    page.wait_for_selector("#g-frais svg")
+    page.locator("#g-flux .cible").first.hover()
+    page.wait_for_selector("#g-flux .infobulle:not([hidden])")
+    page.locator("[data-conc]").first.click()
+    page.wait_for_selector("[data-conc-detail='0']:not([hidden])")
+    page.select_option("#tcd-l", "categorie")
+    page.wait_for_selector("#tcd tr.total")
+    page.go_back()
+    page.wait_for_selector(".onglets")
 
     page.click("#valider")
     page.fill("#v-user", "Testeur E2E")

@@ -23,6 +23,7 @@
         <a href="#rapprochement" data-vue="rapprochement" class="nav-lien" id="lien-rappro"><span class="ico">⇄</span><span>Rapprochement</span></a>
         <a href="#historique" data-vue="historique" class="nav-lien"><span class="ico">☰</span><span>Historique</span></a>
         <a href="#parametres" data-vue="parametres" class="nav-lien"><span class="ico">⚙</span><span>Paramètres</span></a>
+        <a href="#analyse" data-vue="analyse" class="nav-lien"><span class="ico">▤</span><span>Analyse</span></a>
         <a href="#aide" data-vue="aide" class="nav-lien"><span class="ico">?</span><span>Aide</span></a>
       </nav>
       <div class="nav-bas">
@@ -40,10 +41,12 @@
         <div class="client" id="client"></div>
         <div class="bandeau-actions">
           <div id="maj" class="maj" hidden></div>
+          <div class="selecteur" id="selecteur"></div>
           <button class="btn btn-petit" id="actualiser" type="button" title="Recharger cette page">↻ Actualiser</button>
         </div>
       </header>
       <div id="connexion" class="connexion" role="alert" hidden></div>
+      <div id="bandeau-nouveautes" class="bandeau-nouveautes" hidden></div>
       <div id="vue"></div>
     </main>
   </div>

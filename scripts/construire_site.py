@@ -51,8 +51,12 @@ def donnees_demo() -> dict:
     parametres = {"fenetre_jours": p.fenetre_jours, "tolerance_arrondi": float(p.tolerance_arrondi),
                   "taille_max_combinaison": p.taille_max_combinaison, "jours_suspens_ancien": p.jours_suspens_ancien,
                   "regles": [r.__dict__ for r in p.regles]}
+    from facil_rappro.analyse import analyser
+
+    analyse = analyser([s], p)
+    analyse.update({"comptes": [{"id": compte.id, "intitule": compte.intitule}], "annees": ["2026"]})
     return {"vue": vue, "entreprise": entreprise, "suggestions": suggestions, "parametres": parametres,
-            "comptes": [compte.__dict__]}
+            "comptes": [compte.__dict__], "analyse": analyse}
 
 
 DEMO_JS = r"""/* Démonstration en ligne : API simulée, données fictives calculées par le vrai moteur. */
@@ -86,6 +90,9 @@ DEMO_JS = r"""/* Démonstration en ligne : API simulée, données fictives calcu
       if (u === "/api/journal") return Promise.resolve({ detaille: false, fichier: "C:/Users/demo/AppData/Local/Facil_Rappro/facil_rappro.log" });
       if (u === "/api/historique") return Promise.resolve(valide ? [{ ...brouillon, statut: "valide", valide_le: new Date().toISOString(), valide_par: "Visiteur", produits: {}, dossier: "" }] : []);
       if (u === "/api/mise-a-jour") return Promise.resolve({ disponible: false, message: "Démo en ligne." });
+      if (u === "/api/analyse") return Promise.resolve(D.analyse);
+      if (u === "/api/rapprochements") return Promise.resolve([]);
+      if (u === "/api/nouveautes") return Promise.resolve({ version: "demo", points: [], deja_vues: true });
     }
     if (methode === "POST" && u.endsWith("/valider")) {
       valide = true; D.vue.session.statut = "valide"; D.vue.session.valide_le = new Date().toISOString();

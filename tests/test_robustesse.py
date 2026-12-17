@@ -238,7 +238,8 @@ def test_date_rognee_au_bord_du_scan_reprend_la_date_de_valeur():
            Mot("25/08/2026", 500, 162, 560, 178), Mot("1.000", 680, 162, 720, 178), Mot("95.000", 972, 162, 1020, 178)]
     rangs = rangees(mots)
     lignes, _ = extraire_lignes(rangs, D.detecter_entete(rangs), "banque", 1, "B")
-    assert [(lg.date, lg.debit) for lg in lignes] == [(date(2026, 10, 15), 4000), (date(2026, 8, 25), 1000)]
+    # « /10/2026 » : aucun chiffre du jour, date de valeur ; « 6/08/2026 » + valeur 25/08 : le 26 est reconstitué.
+    assert [(lg.date, lg.debit) for lg in lignes] == [(date(2026, 10, 15), 4000), (date(2026, 8, 26), 1000)]
     assert all("rognée" in lg.alertes[0] for lg in lignes)
     assert [lg.libelle for lg in lignes] == ["VIREMENT GAMMA", "FRAIS TENUE"]  # pas de « /10/2026 » au libellé
 

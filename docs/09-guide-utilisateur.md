@@ -108,6 +108,9 @@ S'il n'y a qu'un rapprochement, son écran s'ouvre directement. Sinon, ouvrez-le
     - « *… relevé sans extrait comptable correspondant* » : déposez le grand livre de la même période, ou vérifiez qu'il s'agit du même compte.
     - « *Aucun tableau reconnu* » : le fichier ne contient pas de tableau d'opérations lisible (voir § 13).
 
+!!! tip "Passer d'un rapprochement à l'autre"
+    Depuis n'importe quelle page, le bouton **⇄ Rapprochements** (en haut à droite) liste les rapprochements en cours, avec leur état (équilibré, arrondi, écart, nombre d'opérations à traiter), puis les derniers validés. Un clic ouvre le dossier. Au-delà de cinq dossiers, une zone permet de filtrer par compte ou période. Dans un rapprochement, les flèches **◀ ▶** passent au précédent ou au suivant parmi les rapprochements en cours, sans repasser par le tableau de bord.
+
 ## 6. Lire la synthèse
 
 L'en-tête du rapprochement affiche quatre indicateurs : **Solde banque**, **Solde comptable**, **Pointage** (nombre de correspondances et d'opérations non rapprochées) et **Écart final**, avec son statut.
@@ -171,7 +174,7 @@ Onglet **Écarts à traiter**. Il se lit de haut en bas.
 
 La somme des parts est l'écart final, au centime.
 
-**2. Points à vérifier avant de valider.** Ils ne changent pas l'écart, mais fausseraient les écritures proposées :
+**2. Points à vérifier avant de valider.** Ils ne changent pas l'écart, mais fausseraient les écritures proposées. **Voir les lignes** ouvre le Pointage limité aux seules lignes concernées (bouton **Tout afficher** pour revenir à la liste complète) :
 
 - **Même opération ?** Une opération bancaire et une écriture comptable de montants voisins (3 % au plus), à quelques jours d'intervalle. Par exemple, un virement de 2 000 000 débité 2 012 500 : les 12 500 sont des frais retenus par la banque. **Pointer avec frais** rapproche les deux lignes et propose d'enregistrer la différence en frais bancaires (6318).
 - **Écriture globale de frais reconnue.** Beaucoup de comptables passent une seule écriture pour tous les frais de la période (« AGIOS + FRAIS »). Si son montant est **exactement** égal au total des frais de la période, Easy Rappro la pointe avec eux. Ce total comprend les lignes de frais et d'agios, et les frais retenus dans des virements (par exemple un virement de 2 000 000 débité 2 012 500). Aucun frais n'est alors proposé en écriture une seconde fois. L'ensemble porte le type « frais global » ; dépointez-le si ce n'est pas le cas.
@@ -251,7 +254,13 @@ Pour **dérapprocher** un ensemble, cliquez sur **✕** à côté de son code : 
 
 ## 9 bis. Vérifier et corriger les données lues
 
-Onglet **Données lues** : les lignes telles qu'Easy Rappro les a lues dans vos fichiers. Celles en **orange** sont à vérifier (montant ou solde corrigé par le solde courant, date rognée au scan, ligne incertaine).
+Onglet **Données lues** : les lignes telles qu'Easy Rappro les a lues dans vos fichiers. Celles en **orange** sont à vérifier : leur **montant** est incertain (montant ou solde corrigé par le solde courant, ligne incertaine).
+
+**Date déduite** (badge bleu) : la date d'opération a été rognée au scan, mais le montant est confirmé par le solde courant. Easy Rappro reprend la date de valeur ou, si le chiffre des unités du jour est lisible, reconstitue la date (« 6/08 » avec une valeur au 25/08 donne le 26/08). Ces lignes ne sont pas « à vérifier » : seule la fenêtre de pointage dépend de la date.
+
+**Vérifier vite.** Au-dessus de chaque document : le nombre de lignes à vérifier et de dates déduites, le filtre **N'afficher que les lignes à vérifier**, et **✓ Confirmer les N lignes à vérifier** pour les confirmer en une fois après les avoir comparées à la pièce. La confirmation est tracée dans le journal d'audit.
+
+**Plusieurs versions du même document.** Si le PDF contient plusieurs versions différentes du grand livre (par exemple avant et après vos écritures de régularisation), Easy Rappro rapproche la plus complète et vous laisse choisir l'autre dans la liste **Version rapprochée**. Les pointages et classements de ce côté sont alors refaits.
 
 - **p.N** affiche la page de la pièce, à l'endroit, avec la ligne concernée : comparez.
 - **✓** : la ligne est juste. Elle devient « vérifiée » et ne compte plus dans le contrôle de qualité de lecture (C3c/C4c).
@@ -287,6 +296,11 @@ Les onglets **Données lues** et **Journal** servent au contrôle. *Données lue
 
 ## 11. Valider
 
+Avant de générer les documents, la fenêtre de validation rappelle ce qui reste à regarder : lignes lues encore « à vérifier », points à vérifier non traités (même opération avec frais, frais déjà comptabilisés, opérations non identifiées). Ces rappels n'empêchent pas de valider.
+
+**Période suivante.** Si le rapprochement de la période suivante du même compte est déjà ouvert quand vous validez celle-ci, il reprend automatiquement les soldes et les suspens validés : le résultat ne dépend pas de l'ordre dans lequel vous travaillez.
+
+
 Quand l'état vous convient, cliquez sur **✓ Valider et générer**. Vous pouvez d'abord ouvrir **👁 Aperçu PDF**.
 
 ![Fenêtre de validation : nom du valideur, commentaire, confirmation en cas d'anomalie](assets/captures/validation.png)
@@ -307,6 +321,35 @@ Les dossiers « à traiter » ne contiennent plus que ce qui reste à faire.
 !!! warning "Une validation est définitive"
     Un rapprochement validé ne peut plus être modifié ni supprimé. Pour corriger, faites la régularisation sur la période suivante.
 
+## 11 bis. Analyse et dossier annuel
+
+Menu **Analyse**. Choisissez une **année** (ou des dates), un ou plusieurs **comptes**, et si les rapprochements en cours (non validés) sont inclus : leurs chiffres sont alors provisoires, et un bandeau le rappelle.
+
+| Élément | Ce qu'il montre |
+|---|---|
+| **Charges bancaires** | Frais et agios de la période, y compris les frais retenus à l'intérieur d'un virement |
+| **Frais et agios par mois** | Où partent les frais bancaires, mois par mois : base d'une négociation avec la banque |
+| **Encaissements et décaissements** | Les flux du relevé, mois par mois (entrées au-dessus, sorties en dessous) |
+| **Rapprochements** | Chaque période : soldes, écart, taux de pointage, suspens ; **Ouvrir** y mène directement |
+| **Suspens ouverts** | Ce qui reste en suspens en fin de période, du plus ancien au plus récent (au-delà de 60 jours : « ancien ») |
+| **Constats et recommandations** | Ce qu'un expert-comptable retient des chiffres (charges, comptabilisation des frais, décalages de période, opérations non comptabilisées, délais, suspens) et ce qu'il recommande |
+| **Soldes de fin de mois** | Solde bancaire et solde comptable, mois par mois : les deux courbes devraient se superposer |
+| **Délais de dénouement** | Jours entre l'écriture comptable et son passage en banque, par sens ; opérations au-delà de 10 jours |
+| **Concordance des mouvements** | Mois par mois, entrées et sorties de la banque face à celles de la comptabilité. Un clic sur un mois montre ses causes, dont la somme est exactement l'écart : décalage de période, frais comptabilisés en une écriture globale, différence de montant, opération non comptabilisée, suspens, dénouement d'un suspens antérieur |
+| **Tableau croisé** | Lignes et colonnes au choix (mois, compte, catégorie, côté, sens, traitement, statut), somme ou nombre |
+
+**Dossier annuel PDF** : le document à remettre (clôture, commissaire aux comptes), à la charte Facil :
+
+- une **page de garde** avec votre entreprise et le périmètre ;
+- la **synthèse** : chiffres clés, constats et recommandations ;
+- les sections Rapprochements, Suspens, Flux (concordance et causes des écarts), Charges bancaires, Délais et opérations significatives ;
+- une **annexe** de méthode et un glossaire.
+
+Chaque figure porte un titre numéroté, une légende, un « Comment lire », sa source et un commentaire. Les sections qui ont besoin de largeur (plus de six mois de graphiques, tableaux de concordance) passent **automatiquement en paysage**, le texte reste en portrait. Le pied de page reprend **vos coordonnées** si vous les avez saisies dans Paramètres, sinon aucune ; le logo d'Easy Rappro signe le document. **Excel (tableaux croisés)** : les mêmes tableaux, plus une feuille **Données** qui contient toutes les opérations sous forme de tableau Excel ; *Insertion → Tableau croisé dynamique* suffit pour vos propres analyses.
+
+!!! note "Ce que l'analyse couvre, et ce qu'elle ne couvre pas"
+    Elle porte sur les **comptes de banque tels que rapprochés**. Ce n'est pas une analyse financière de l'entreprise : ni chiffre d'affaires, ni charges par nature, ni analyse fiable par client ou fournisseur (les libellés bancaires sont souvent tronqués). Une période n'est complète que si tous ses mois ont été rapprochés dans Easy Rappro. Deux rapprochements qui couvrent les mêmes mois d'un même compte ne sont jamais comptés deux fois : le validé est retenu, sinon le plus récent.
+
 ## 12. Retrouver vos documents
 
 - Menu **Historique** : tous les rapprochements validés, avec leurs liens **PDF**, **Excel** et **CSV**, et 📂 pour ouvrir le dossier.
@@ -322,6 +365,9 @@ Les dossiers « à traiter » ne contiennent plus que ce qui reste à faire.
 ```
 
 ## 13. Mises à jour
+
+Après chaque mise à jour, un bandeau **Nouveautés** résume ce qui change pour vous ; il disparaît quand vous l'avez lu.
+
 
 Au démarrage, si l'ordinateur est connecté, Easy Rappro vérifie s'il existe une nouvelle version. Si c'est le cas, un bandeau **⬆ Version X.Y.Z disponible** apparaît. Cliquez sur **Installer** : l'application se ferme, se met à jour et redémarre. Rien n'est installé sans votre clic.
 

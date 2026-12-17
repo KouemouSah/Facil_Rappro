@@ -15,7 +15,7 @@ from statistics import median
 from rapidfuzz import fuzz
 
 from .. import journal as J
-from ..modeles import Cote, Releve
+from ..modeles import Cote, Releve, en_json
 from ..texte import compact
 from .disposition import (
     EnTete,
@@ -310,19 +310,31 @@ def un_seul_exemplaire(r: Releve, infos_pages: dict, notes: list[str], nom: str)
         r.alertes.append(note)
     JOURNAL.warning("%s : %s", nom, note)
     prefixe = "B" if r.cote == "banque" else "C"
-    r.lignes = [ligne for p in retenu for ligne in par_page[p]]
-    for i, ligne in enumerate(r.lignes, start=1):
-        ligne.id = f"{prefixe}{i}"
-    r.pages = list(retenu)
-    # Soldes et totaux : ceux de l'exemplaire retenu.
-    infos = [infos_pages.get((id(r), p), {}) for p in retenu]
-    r.solde_ouverture = next((i["ouverture"] for i in infos if "ouverture" in i), r.solde_ouverture)
-    r.solde_cloture = next((i["cloture"] for i in reversed(infos) if "cloture" in i), None)
-    r.total_debit_annonce = r.total_credit_annonce = None
-    for i in infos:
-        for tot in i.get("totaux", []):
-            r.total_debit_annonce = tot.get("debit", r.total_debit_annonce)
-            r.total_credit_annonce = tot.get("credit", r.total_credit_annonce)
+
+    def variante(ex: list[int]) -> dict:
+        lignes = [ligne for p in ex for ligne in par_page[p]]
+        for i, ligne in enumerate(lignes, start=1):
+            ligne.id = f"{prefixe}{i}"
+        infos = [infos_pages.get((id(r), p), {}) for p in ex]
+        v = {"pages": list(ex), "lignes": lignes,
+             "ouverture": next((i["ouverture"] for i in infos if "ouverture" in i), r.solde_ouverture),
+             "cloture": next((i["cloture"] for i in reversed(infos) if "cloture" in i), None),
+             "total_debit": None, "total_credit": None}
+        for i in infos:
+            for tot in i.get("totaux", []):
+                v["total_debit"] = tot.get("debit", v["total_debit"])
+                v["total_credit"] = tot.get("credit", v["total_credit"])
+        return v
+
+    variantes = [variante(ex) for ex in exemplaires]
+    retenue = variantes[garde]
+    r.lignes, r.pages = retenue["lignes"], retenue["pages"]
+    r.solde_ouverture, r.solde_cloture = retenue["ouverture"], retenue["cloture"]
+    r.total_debit_annonce, r.total_credit_annonce = retenue["total_debit"], retenue["total_credit"]
+    if len(differents) > 1:
+        # Versions différentes (avant / après régularisation) : gardées pour que l'utilisateur puisse choisir.
+        r.exemplaires = [{**v, "lignes": [en_json(x) for x in v["lignes"]]} for v in variantes]
+        r.exemplaire_retenu = garde
 
 
 def lire_pdf(chemin: str, indice: Cote | None = None, ocr: bool = True,

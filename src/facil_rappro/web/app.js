@@ -161,8 +161,69 @@ async function reessayer() {
   }
 }
 
+/* ── Sélecteur de rapprochements (en-tête de toutes les pages) ───────────────
+   Passer d'un dossier à l'autre en un clic, sans repasser par le tableau de bord. */
+const resumeRappro = (x) => {
+  if (!x.statut_ecart) return "";
+  if (x.statut_ecart === "ecart") return `<span class="badge alerte">Écart ${fmt(x.ecart, 2)}</span>`;
+  return `<span class="badge ok">${x.statut_ecart === "equilibre" ? "Équilibré" : "Arrondi"}</span>${x.a_traiter ? ` <span class="badge">${x.a_traiter} à traiter</span>` : ""}`;
+};
+async function majSelecteur() {
+  const zone = $("#selecteur");
+  if (!zone || DEMO) return;
+  try { S.rappros = await api("GET", "/api/rapprochements"); } catch (_) { return; }
+  const enCours = S.rappros.filter((x) => x.statut !== "valide");
+  zone.innerHTML = `<button class="btn btn-petit" id="sel-ouvrir" type="button" aria-haspopup="true" aria-expanded="false" title="Ouvrir un autre rapprochement">⇄ Rapprochements <span class="badge">${enCours.length}</span> ▾</button>
+    <div class="sel-panneau" id="sel-panneau" hidden role="menu"></div>`;
+  $("#sel-ouvrir").addEventListener("click", (ev) => { ev.stopPropagation(); basculerSelecteur(); });
+  majNavRappro();
+}
+function basculerSelecteur(forcer) {
+  const pan = $("#sel-panneau"), bouton = $("#sel-ouvrir");
+  if (!pan) return;
+  const ouvrir = forcer ?? pan.hidden;
+  pan.hidden = !ouvrir;
+  bouton.setAttribute("aria-expanded", String(ouvrir));
+  if (!ouvrir) return;
+  const item = (x) => `<button class="sel-item ${x.id === S.sid && location.hash.startsWith("#rapprochement/") ? "actif" : ""}" data-rappro="${esc(x.id)}" type="button" role="menuitem">
+      <span><b>${esc(x.intitule || "Compte")}</b><span class="muet petit"> · ${fdate(x.debut)} → ${fdate(x.fin)}</span></span>
+      <span>${x.statut === "valide" ? `<span class="badge ok">Validé le ${fdate(x.valide_le)}</span>` : resumeRappro(x)}</span></button>`;
+  const rendre = (q) => {
+    const t = sansAccent(q || "");
+    const garde = (x) => !t || sansAccent(`${x.intitule} ${fdate(x.debut)} ${fdate(x.fin)}`).includes(t);
+    const enCours = S.rappros.filter((x) => x.statut !== "valide" && garde(x));
+    const valides = S.rappros.filter((x) => x.statut === "valide" && garde(x));
+    $("#sel-liste").innerHTML = `<div class="sel-titre">En cours (${enCours.length})</div>${enCours.map(item).join("") || `<div class="muet petit sel-vide">Aucun rapprochement en cours.</div>`}
+      ${valides.length ? `<div class="sel-titre">Validés récemment</div>${valides.map(item).join("")}` : ""}`;
+    $$("[data-rappro]", $("#sel-liste")).forEach((b) => b.addEventListener("click", () => { basculerSelecteur(false); location.hash = "#rapprochement/" + b.dataset.rappro; }));
+  };
+  pan.innerHTML = `${S.rappros.length > 5 ? `<input id="sel-q" type="search" placeholder="Filtrer : compte, période…" aria-label="Filtrer les rapprochements">` : ""}
+    <div id="sel-liste"></div>
+    <div class="sel-pied"><a href="#accueil">+ Nouveau rapprochement</a><a href="#historique">Tout l'historique</a></div>`;
+  rendre("");
+  $("#sel-q")?.addEventListener("input", (e) => rendre(e.target.value));
+  ($("#sel-q") || $(".sel-item", pan))?.focus();
+  $$(".sel-pied a", pan).forEach((a) => a.addEventListener("click", () => basculerSelecteur(false)));
+}
+document.addEventListener("click", (e) => { if (!e.target.closest?.("#selecteur")) basculerSelecteur(false); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") basculerSelecteur(false); });
+/* Dans un rapprochement : précédent / suivant parmi les rapprochements en cours. */
+function majNavRappro() {
+  const zone = $("#nav-rappro");
+  if (!zone || !S.rappros) return;
+  const enCours = S.rappros.filter((x) => x.statut !== "valide");
+  const i = enCours.findIndex((x) => x.id === S.sid);
+  if (enCours.length < 2 || i < 0) { zone.innerHTML = ""; return; }
+  const prec = enCours[(i - 1 + enCours.length) % enCours.length], suiv = enCours[(i + 1) % enCours.length];
+  zone.innerHTML = `<button class="btn btn-petit" data-nav="${esc(prec.id)}" type="button" title="Précédent : ${esc(prec.intitule)} ${fdate(prec.debut)} → ${fdate(prec.fin)}">◀</button>
+    <span class="muet petit">${i + 1} / ${enCours.length}</span>
+    <button class="btn btn-petit" data-nav="${esc(suiv.id)}" type="button" title="Suivant : ${esc(suiv.intitule)} ${fdate(suiv.debut)} → ${fdate(suiv.fin)}">▶</button>`;
+  $$("[data-nav]", zone).forEach((b) => b.addEventListener("click", () => { location.hash = "#rapprochement/" + b.dataset.nav; }));
+}
+
 /* ── Navigation ──────────────────────────────────────────────────────────── */
 async function route() {
+  majSelecteur();
   fermerModale(); // une modale ne survit pas à un changement de vue
   const [vue, brut] = (location.hash.slice(1) || "accueil").split("/");
   // L'identifiant vient de l'adresse : même règle que le serveur, puis encodé avant d'entrer dans une URL d'API.
@@ -175,6 +236,7 @@ async function route() {
     if (vue === "historique") return await vueHistorique();
     if (vue === "parametres") return await vueParametres();
     if (vue === "aide") return await vueAide();
+    if (vue === "analyse") return await vueAnalyse();
     return await vueAccueil();
   } catch (e) {
     // Jamais de page blanche : on dit ce qui s'est passé et on propose de recharger.
@@ -226,6 +288,7 @@ function diagnosticFichier(f) {
 async function vueAccueil() {
   const info = await api("GET", "/api/etat");
   S.info = info;
+  if (S.nbBrouillons !== info.brouillons.length) { S.nbBrouillons = info.brouillons.length; majSelecteur(); } // analyse finie, abandon…
   $("#version").textContent = "v" + info.version;
   bandeauClient(info.entreprise);
   const t = info.tache;
@@ -377,7 +440,7 @@ async function vueChoixSession() {
 
 /* ── Rapprochement ───────────────────────────────────────────────────────── */
 async function vueSession(id, garderOnglet) {
-  if (S.sid !== id) { S.selB.clear(); S.selC.clear(); S.selEcarts.clear(); S.recherche = ""; if (!garderOnglet) S.onglet = "synthese"; }
+  if (S.sid !== id) { S.selB.clear(); S.selC.clear(); S.selEcarts.clear(); S.recherche = ""; S.lignesVisees = null; if (!garderOnglet) S.onglet = "synthese"; }
   S.sid = id;
   try { S.vue = await api("GET", "/api/sessions/" + id); } catch (e) {
     // Connexion perdue : le rapprochement existe toujours, seul l'affichage attend (le bandeau le dit).
@@ -403,6 +466,7 @@ function rendreSession() {
         <div class="muet">Compte comptable <b>${esc(s.compte.compte_comptable || s.compta.numero_compte)}</b> · du <b>${fdate(s.debut)}</b> au <b>${fdate(s.fin)}</b> · ${esc(devise())}
         ${valide ? ` · <span class="badge ok">Validé le ${fdate(s.valide_le)}</span>` : ` · <span class="badge info">Brouillon</span>`}</div></div>
       <div class="ligne">
+        <span id="nav-rappro" class="ligne" style="gap:4px"></span>
         <button class="btn" type="button" id="apercu">Aperçu PDF</button>
         ${valide ? "" : `<button class="btn btn-principal btn-grand" id="valider" type="button">✓ Valider et générer</button>`}
       </div>
@@ -421,7 +485,8 @@ function rendreSession() {
         .map(([k, l, b]) => `<button class="onglet ${S.onglet === k ? "actif" : ""}" data-onglet="${k}" role="tab" type="button">${l}${b}</button>`).join("")}
     </div>
     <div id="onglet"></div>`;
-  $$("[data-onglet]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.onglet; rendreSession(); }));
+  $$("[data-onglet]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.onglet; S.lignesVisees = null; rendreSession(); }));
+  majNavRappro();
   if ($("#valider")) $("#valider").addEventListener("click", dialogueValidation);
   $("#apercu").addEventListener("click", () => (DEMO ? toast("Démo : l'aperçu PDF est généré par l'application installée.") : voirApercu(s.id)));
   ({ synthese: ongletSynthese, ecarts: ongletEcarts, pointage: ongletPointage, ecritures: ongletEcritures,
@@ -463,7 +528,7 @@ function ongletSynthese() {
         <div><b>${esc(c.titre)}</b><div class="muet petit">${esc(c.message)}</div></div></div>`).join("")}</div>
     </div>
     <div class="grille g2 mt">
-      <details class="carte" ${c1 && c1.statut === "info" ? "open" : ""}><summary><b>Rapprochement précédent</b> <span class="muet petit">— active le contrôle de continuité des soldes</span></summary>
+      <details class="carte" id="details-precedent" ${c1 && c1.statut === "info" ? "open" : ""}><summary><b>Rapprochement précédent</b> <span class="muet petit">— active le contrôle de continuité des soldes</span></summary>
         <form id="f-prec" class="grille g3 mt">
           <div class="champ"><label for="p-fin">Arrêté au</label><input id="p-fin" type="date" value="${esc((prec.fin || "").slice(0, 10))}"></div>
           <div class="champ"><label for="p-b">Solde du relevé bancaire</label><input id="p-b" type="text" inputmode="decimal" value="${esc(prec.solde_banque ?? "")}" placeholder="ex. 5 250 000"></div>
@@ -481,6 +546,13 @@ function ongletSynthese() {
           <div class="champ" style="justify-content:end"><button class="btn btn-principal" type="submit">Enregistrer</button></div>
         </form></details>
     </div>`;
+  if (S.ouvrirPrecedent) { // « Voir » depuis l'écart d'ouverture : le formulaire à remplir, directement
+    S.ouvrirPrecedent = false;
+    const d = $("#details-precedent");
+    d.open = true;
+    d.scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#p-fin").focus({ preventScroll: true });
+  }
   $("#f-prec").addEventListener("submit", (ev) => {
     ev.preventDefault();
     majVue(api("POST", `/api/sessions/${s.id}/precedent`, { fin: $("#p-fin").value, solde_banque: $("#p-b").value, solde_compta: $("#p-c").value }), "Rapprochement précédent enregistré");
@@ -523,7 +595,7 @@ function carteAnalyseEcart() {
       <div><b>${esc(x.titre)}</b><div class="muet petit">${esc(x.explication)}</div>
         ${(x.indices || []).map((i) => `<div class="petit">→ ${esc(i)}</div>`).join("")}
         ${x.codes ? `<div class="petit">Ensembles : ${x.codes.map((c) => `<button class="badge info" data-aller-code="${esc(c)}" type="button" style="border:0;cursor:pointer">${esc(c)}</button>`).join(" ")}</div>` : ""}</div>
-      <button class="btn btn-petit" data-aller="${x.onglet}" type="button">Voir</button></div>`).join("");
+      <button class="btn btn-petit" data-aller="${x.onglet}" data-part="${x.cle}" type="button">${x.cle === "ouverture" ? "Saisir le précédent" : "Voir"}</button></div>`).join("");
   const verifs = a.verifications.map((x, i) => `<div class="ecart-part">
       <div class="ecart-part-montant">⚑</div>
       <div><b>${esc(x.titre)}</b><div class="muet petit">${esc(x.explication)}</div></div>
@@ -589,7 +661,7 @@ function ongletEcarts() {
         <div class="tableau-cadre"><table><thead><tr>${valide ? "" : "<th></th>"}${g.liste ? "<th>Côté</th>" : ""}<th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
         ${cats.map(([cat, lc]) => `${cat ? `<tr class="sous-total"><td colspan="${(valide ? 2 : 3) + (g.liste ? 1 : 0)}">${esc(cat)} · ${lc.length} ligne(s)</td><td class="num">${fmt(lc.reduce((a, l) => a + l.flux, 0))}</td><td colspan="3"></td></tr>` : ""}
           ${lc.map((l) => { const c = s.classements[l.id] || {};
-            return `<tr data-id="${l.id}" data-groupe="${g.cle}" class="${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}">
+            return `<tr data-id="${l.id}" data-groupe="${g.cle}" class="${l.a_verifier ? "alerte-ligne" : ""}">
             ${valide ? "" : `<td><input type="checkbox" data-sel="${l.id}" ${S.selEcarts.has(l.id) ? "checked" : ""} aria-label="Cocher"></td>`}
             ${g.liste ? `<td><span class="badge ${l.cote === "banque" ? "info" : ""}">${l.cote === "banque" ? "Banque" : "Compta"}</span></td>` : ""}
             <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)} <span class="muet petit">${l.id}</span></td>
@@ -629,19 +701,26 @@ function ongletEcarts() {
     majBarre();
   };
 
-  rendreGroupes();
+  if (toutes.length) rendreGroupes(); // rapprochement complet : pas de liste, mais les boutons doivent marcher
   $$("[data-fe]").forEach((b) => b.addEventListener("click", () => { const [k, v] = b.dataset.fe.split(":"); F[k] = v; ongletEcarts(); }));
   let minuterie;
   const q = $("#fe-q");
   if (q) q.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(() => { F.q = q.value; rendreGroupes(); }, 150); });
-  $$("[data-aller]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.aller; rendreSession(); }));
+  $$("[data-aller]").forEach((b) => b.addEventListener("click", () => {
+    S.onglet = b.dataset.aller;
+    S.ouvrirPrecedent = b.dataset.part === "ouverture";
+    rendreSession();
+  }));
   $$("[data-aller-code]").forEach((b) => b.addEventListener("click", () => { S.recherche = b.dataset.allerCode; S.onglet = "pointage"; rendreSession(); }));
   const verifs = S.vue.analyse_ecart ? S.vue.analyse_ecart.verifications : [];
   $$("[data-voir-lignes]").forEach((b) => b.addEventListener("click", () => {
     const x = verifs[+b.dataset.voirLignes];
-    S.recherche = ""; S.selB = new Set(x.banque); S.selC = new Set(x.compta); S.filtre = { banque: "toutes", compta: "toutes" };
+    // Pointage limité aux lignes du point à vérifier (bandeau « Tout afficher » pour revenir à la liste complète).
+    S.recherche = x.code || "";
+    S.lignesVisees = x.code ? null : new Set([...x.banque, ...x.compta]);
+    S.vuePointage = "listes"; S.sens = "tout";
+    if (!x.code && x.type !== "info") { S.selB = new Set(x.banque); S.selC = new Set(x.compta); }
     S.onglet = "pointage"; rendreSession();
-    toast("Lignes concernées sélectionnées dans le pointage.");
   }));
   $$("[data-verif]").forEach((b) => b.addEventListener("click", () => {
     const x = verifs[+b.dataset.verif];
@@ -711,13 +790,14 @@ function ongletPointage() {
     const saisie = (S.recherche || "").trim().replace(/(\d)[\s\u00a0\u202f'](?=\d{3}(?!\d))/g, "$1");
     const termes = saisie.split(/\s+/).filter(Boolean).map((q) => critere(q, codes));
     const sensOk = (l) => (S.sens || "tout") === "tout" || ((S.sens === "entrees") === (l.flux > 0));
-    const garde = (l) => sensOk(l) && termes.every((f) => f(l, groupe[l.id]));
+    const vise = (l) => !S.lignesVisees || S.lignesVisees.has(l.id);
+    const garde = (l) => vise(l) && sensOk(l) && termes.every((f) => f(l, groupe[l.id]));
     if ((S.vuePointage || "listes") === "ensembles") return rendreEnsembles(garde);
     const ref = [...S.selB].map((id) => s.banque.lignes.find((l) => l.id === id)).filter(Boolean);
     const montantsRef = new Set(ref.map((l) => l.flux));
     let trouves = 0;
     const liste = (cote, lignes) => {
-      const f = termes.length ? "toutes" : S.filtre[cote];
+      const f = termes.length || S.lignesVisees ? "toutes" : S.filtre[cote];
       const visibles = lignes.filter((l) => (f === "toutes" || (f === "libres" ? !groupe[l.id] : !!groupe[l.id])) && garde(l));
       trouves += visibles.length;
       const sel = cote === "banque" ? S.selB : S.selC;
@@ -726,14 +806,17 @@ function ongletPointage() {
           `<button class="puce ${f === k ? "actif" : ""}" data-filtre="${cote}:${k}" type="button">${l}</button>`).join("")}</div></div>
         <div class="tableau-cadre mt" style="max-height:58vh"><table><thead><tr><th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Lettrage</th></tr></thead><tbody>
         ${visibles.map((l) => { const g = groupe[l.id]; const sugg = cote === "compta" && !g && montantsRef.has(l.flux);
-          return `<tr data-cote="${cote}" data-id="${l.id}" class="${sel.has(l.id) ? "sel" : ""} ${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}" style="${g || valide ? "" : "cursor:pointer"}${sugg ? ";outline:2px solid var(--accent);outline-offset:-2px" : ""}">
+          return `<tr data-cote="${cote}" data-id="${l.id}" class="${sel.has(l.id) ? "sel" : ""} ${l.a_verifier ? "alerte-ligne" : ""}" style="${g || valide ? "" : "cursor:pointer"}${sugg ? ";outline:2px solid var(--accent);outline-offset:-2px" : ""}">
             <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle + (l.piece ? " · " + l.piece : ""))}">${esc(l.libelle)}${l.piece ? `<div class="muet petit">${esc(l.piece)}</div>` : ""}</td>
             <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
             <td style="white-space:nowrap">${g ? `<button class="badge ${g.p.mode === "manuel" ? "info" : "ok"}" data-code="${esc(g.p.code)}" title="${esc(g.p.motif)} — cliquer pour voir l'ensemble" type="button" style="border:0;cursor:pointer">${esc(g.p.code)}</button>${valide ? "" : ` <button class="btn btn-petit" data-depointer="${esc(g.p.code)}" type="button" title="Dépointer l'ensemble ${esc(g.p.code)}">✕</button>`}` : ""}</td></tr>`; }).join("")
           || `<tr><td colspan="4" class="muet">Aucune ligne</td></tr>`}</tbody></table></div></div>`;
     };
     $("#listes").innerHTML = liste("banque", s.banque.lignes) + liste("compta", s.compta.lignes);
-    $("#nb-trouves").textContent = termes.length ? `${trouves} écriture(s) trouvée(s)` : "";
+    $("#nb-trouves").innerHTML = S.lignesVisees
+      ? `<span class="badge info">Lignes du point à vérifier : ${trouves}</span> <button class="btn btn-petit" id="tout-afficher" type="button">Tout afficher</button>`
+      : termes.length ? `${trouves} écriture(s) trouvée(s)` : "";
+    $("#tout-afficher")?.addEventListener("click", () => { S.lignesVisees = null; rendreListes(); });
     const tot = (set, lignes) => [...set].reduce((a, id) => a + (lignes.find((l) => l.id === id)?.flux || 0), 0);
     const tb = tot(S.selB, s.banque.lignes), tc = tot(S.selC, s.compta.lignes);
     if (!valide) $("#barre").innerHTML = `<div class="ligne"><span>Banque : <b>${S.selB.size}</b> ligne(s) · <b class="num">${fmt(tb)}</b></span>
@@ -818,6 +901,18 @@ function ongletEcritures() {
     <tr class="total"><td colspan="4">Total</td><td class="num">${fmt(td)}</td><td class="num">${fmt(tc)}</td><td></td></tr></tbody></table></div>`;
 }
 
+/* Barre de vérification d'un document : compte des lignes à vérifier, filtre, confirmation en lot. */
+function barreVerification(r, cote, valide) {
+  const n = r.lignes.filter((l) => l.a_verifier).length;
+  const deduites = r.lignes.filter((l) => l.date_deduite && !l.a_verifier).length;
+  if (!n && !deduites) return "";
+  return `<div class="ligne mt" style="gap:10px;flex-wrap:wrap">
+    ${n ? `<span class="badge alerte">${n} ligne(s) à vérifier</span>` : `<span class="badge ok">Aucune ligne à vérifier</span>`}
+    ${deduites ? `<span class="badge info" title="Date d'opération rognée au scan : déduite de la date de valeur. Le montant est confirmé par le solde.">${deduites} date(s) déduite(s)</span>` : ""}
+    ${n ? `<label class="petit"><input type="checkbox" data-seul-a-verifier ${S.seulementAVerifier ? "checked" : ""}> N'afficher que les lignes à vérifier</label>` : ""}
+    ${n && !valide ? `<button class="btn btn-petit" data-confirmer-tout="${cote}" type="button">✓ Confirmer les ${n} lignes à vérifier</button>` : ""}</div>`;
+}
+
 function ongletSources() {
   const s = S.vue.session;
   const valide = s.statut === "valide";
@@ -826,19 +921,37 @@ function ongletSources() {
       ${valide ? "" : `<button class="btn btn-petit" data-soldes="${cote}" type="button">Corriger les soldes</button> <button class="btn btn-petit" data-ajouter="${cote}" type="button">+ Ajouter une ligne</button>`}</span></div>
     ${r.alertes.map((a) => `<div class="badge alerte mt">${esc(a)}</div>`).join(" ")}
     ${(r.notes || []).length ? `<details class="mt petit"><summary class="muet">Lecture page par page (${r.notes.length})</summary><ul>${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
+    ${(r.exemplaires || []).length > 1 ? `<div class="ligne mt" style="gap:8px;flex-wrap:wrap"><span class="petit"><b>Version rapprochée</b> (le fichier contient ${r.exemplaires.length} versions différentes de ce document) :</span>
+      <select data-exemplaire="${cote}" ${valide ? "disabled" : ""}>${r.exemplaires.map((x, i) => `<option value="${i}" ${i === r.exemplaire_retenu ? "selected" : ""}>p.${x.pages.join(", p.")} — ${x.lignes.length} lignes, jusqu'au ${fdate(x.lignes[x.lignes.length - 1]?.date)}, mouvements ${fmt(x.lignes.reduce((a, l) => a + Number(l.flux || 0), 0))}${i === r.exemplaire_retenu ? " (rapprochée)" : ""}</option>`).join("")}</select></div>` : ""}
+    ${barreVerification(r, cote, valide)}
     <div class="tableau-cadre mt" style="max-height:50vh"><table><thead><tr><th>Réf.</th><th>Date</th><th>Valeur</th><th>Libellé</th><th>Pièce / réf.</th><th class="num">Débit</th><th class="num">Crédit</th><th class="num">Solde</th><th>Lecture</th><th></th></tr></thead><tbody>
-    ${r.lignes.map((l) => `<tr class="${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}"><td class="muet">${l.id}</td><td>${fdate(l.date)}</td><td>${fdate(l.date_valeur)}</td>
+    ${r.lignes.filter((l) => !S.seulementAVerifier || l.a_verifier || !r.lignes.some((x) => x.a_verifier)).map((l) => `<tr class="${l.a_verifier ? "alerte-ligne" : ""}"><td class="muet">${l.id}</td><td>${fdate(l.date)}</td><td>${fdate(l.date_valeur)}</td>
       <td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)}</td><td class="petit">${esc([l.piece, l.reference].filter(Boolean).join(" · "))}</td>
       <td class="num">${l.debit ? fmt(l.debit) : ""}</td><td class="num">${l.credit ? fmt(l.credit) : ""}</td><td class="num">${fmt(l.solde)}</td>
-      <td class="petit">${l.verifiee ? `<span class="badge ok" title="${esc(l.alertes.join("; "))}">vérifiée</span>` : l.alertes.length ? `<span class="badge alerte" title="${esc(l.alertes.join("; "))}">à vérifier</span>` : `<span class="badge ok">${Math.round(l.confiance * 100)} %</span>`}</td>
+      <td class="petit">${l.verifiee ? `<span class="badge ok" title="${esc(l.alertes.join("; "))}">vérifiée</span>`
+        : l.a_verifier ? `<span class="badge alerte" title="${esc(l.alertes.join("; "))}">à vérifier</span>`
+        : l.date_deduite ? `<span class="badge info" title="${esc(l.alertes.join("; "))} — montant confirmé par le solde">date déduite</span>`
+        : `<span class="badge ok">${Math.round(l.confiance * 100)} %</span>`}</td>
       <td style="white-space:nowrap">${l.page && /\.pdf$/i.test(r.fichier) ? `<button class="btn btn-petit" data-page="${cote}:${l.page}:${l.id}" type="button" title="Voir la page ${l.page} de la pièce">p.${l.page}</button>` : ""}
-        ${valide || l.id.startsWith("R") ? "" : `${l.alertes.length && !l.verifiee ? `<button class="btn btn-petit" data-confirmer="${l.id}" type="button" title="La ligne est juste : la marquer vérifiée">✓</button>` : ""}<button class="btn btn-petit" data-modifier="${cote}:${l.id}" type="button" title="Corriger la ligne">✎</button><button class="btn btn-petit btn-danger" data-supprimer="${l.id}" type="button" title="Supprimer la ligne (lue par erreur)">✕</button>`}</td></tr>`).join("")}
+        ${valide || l.id.startsWith("R") ? "" : `${l.a_verifier ? `<button class="btn btn-petit" data-confirmer="${l.id}" type="button" title="La ligne est juste : la marquer vérifiée">✓</button>` : ""}<button class="btn btn-petit" data-modifier="${cote}:${l.id}" type="button" title="Corriger la ligne">✎</button><button class="btn btn-petit btn-danger" data-supprimer="${l.id}" type="button" title="Supprimer la ligne (lue par erreur)">✕</button>`}</td></tr>`).join("")}
     </tbody></table></div></div>`;
   $("#onglet").innerHTML = `<p class="muet">Données telles que lues dans vos fichiers, après contrôle par la continuité du solde. Les lignes à vérifier sont en orange : comparez avec la page (bouton p.N), puis confirmez (✓) ou corrigez (✎). Chaque correction est tracée dans le journal d'audit et relance le pointage.</p>` +
     table(s.banque, "Relevé bancaire", "banque") + table(s.compta, "Extrait comptable", "compta");
   const doc = (cote) => (cote === "banque" ? s.banque : s.compta);
   $$("[data-page]").forEach((b) => b.addEventListener("click", () => { const [cote, page, id] = b.dataset.page.split(":"); voirPage(cote, +page, id); }));
   $$("[data-confirmer]").forEach((b) => b.addEventListener("click", () => majVue(api("PUT", `/api/sessions/${S.sid}/lignes/${b.dataset.confirmer}`, {}), "Ligne vérifiée")));
+  $$("[data-exemplaire]").forEach((sel) => sel.addEventListener("change", async () => {
+    const cote = sel.dataset.exemplaire, r = doc(cote), i = +sel.value;
+    const oui = await confirmer({ titre: "Changer de version", message: `Rapprocher la version p.${r.exemplaires[i].pages.join(", p.")} (${r.exemplaires[i].lignes.length} lignes) au lieu de p.${r.exemplaires[r.exemplaire_retenu].pages.join(", p.")}. Les pointages et classements de ce côté seront refaits ; le changement est tracé dans le journal d'audit.`, ok: "Changer de version", danger: true });
+    if (!oui) { sel.value = r.exemplaire_retenu; return; }
+    majVue(api("POST", `/api/sessions/${S.sid}/exemplaire`, { cote, index: i }), "Version changée : rapprochement refait");
+  }));
+  $$("[data-seul-a-verifier]").forEach((c) => c.addEventListener("change", () => { S.seulementAVerifier = c.checked; ongletSources(); }));
+  $$("[data-confirmer-tout]").forEach((b) => b.addEventListener("click", async () => {
+    const ids = doc(b.dataset.confirmerTout).lignes.filter((l) => l.a_verifier).map((l) => l.id);
+    if (!await confirmer({ titre: `Confirmer ${ids.length} ligne(s)`, message: "Vous attestez avoir comparé ces lignes à la pièce (bouton p.N) : leurs montants et dates sont justes. La confirmation est tracée dans le journal d'audit.", ok: "Confirmer" })) return;
+    majVue(api("POST", `/api/sessions/${S.sid}/lignes/confirmer`, { ids }), `${ids.length} ligne(s) confirmée(s)`);
+  }));
   $$("[data-supprimer]").forEach((b) => b.addEventListener("click", () => {
     confirmer({ titre: `Supprimer la ligne ${b.dataset.supprimer}`, message: "À réserver aux lignes lues par erreur (pied de page, ligne d'un état déjà établi). La suppression et les valeurs de la ligne sont tracées dans le journal d'audit.", ok: "Supprimer", danger: true })
       .then((oui) => { if (oui) majVue(api("DELETE", `/api/sessions/${S.sid}/lignes/${b.dataset.supprimer}`), "Ligne supprimée"); });
@@ -917,6 +1030,14 @@ function dialogueValidation() {
   modale(`<h2 id="modale-titre">Valider le rapprochement</h2>
     <p class="muet">Easy Rappro va générer l'état de rapprochement (PDF), le classeur de travail (Excel) et le fichier d'écritures (CSV), puis ranger les pièces sources dans le dossier des rapprochements traités.</p>
     ${erreurs.length ? `<div class="statut-bandeau erreur">${erreurs.length} contrôle(s) en anomalie : ${erreurs.map((c) => esc(c.titre)).join(", ")}.</div>` : ""}
+    ${(() => { // ce qui reste à regarder avant de signer : n'empêche pas de valider, mais doit se voir
+      const aVerifier = [...v.session.banque.lignes, ...v.session.compta.lignes].filter((l) => l.a_verifier).length;
+      const points = (v.analyse_ecart?.verifications || []).filter((x) => x.type !== "info");
+      if (!aVerifier && !points.length) return "";
+      return `<div class="statut-bandeau alerte mt" style="display:block"><b>Avant de valider :</b><ul style="margin:6px 0 0">
+        ${aVerifier ? `<li>${aVerifier} ligne(s) lue(s) encore « à vérifier » (onglet Données lues).</li>` : ""}
+        ${points.map((x) => `<li>${esc(x.titre)}</li>`).join("")}</ul></div>`;
+    })()}
     <div class="grille mt">
       <div class="champ"><label for="v-user">Validé par</label><input id="v-user" type="text" value="${esc(v.entreprise.utilisateur || "")}" placeholder="Nom et fonction"></div>
       <div class="champ"><label for="v-note">Commentaire (facultatif)</label><textarea id="v-note">${esc(v.session.note || "")}</textarea></div>
@@ -1092,6 +1213,264 @@ function afficherMaj(m) {
   });
 }
 
+/* ── Analyse : tableau de bord et dossier annuel ────────────────────────────
+   Données : les rapprochements eux-mêmes (comptes de banque), pas la comptabilité entière. */
+const compact = (v) => {
+  const a = Math.abs(v);
+  if (a >= 1e6) return (v / 1e6).toLocaleString("fr-FR", { maximumFractionDigits: 1 }) + " M";
+  if (a >= 1e4) return Math.round(v / 1e3).toLocaleString("fr-FR") + " k";
+  return Math.round(v).toLocaleString("fr-FR");
+};
+const moisCourt = (m) => (m ? `${m.slice(5, 7)}/${m.slice(2, 4)}` : "");
+const moisLong = (m) => (m ? new Date(m + "-01T12:00:00").toLocaleDateString("fr-FR", { month: "long", year: "numeric" }) : "");
+
+/* Colonnes SVG. mode « empile » : séries empilées au-dessus de la ligne de base ; mode « miroir » : série 1 au-dessus,
+   série 2 au-dessous. Marques fines (≤ 24 px), extrémité arrondie de 4 px, 2 px de surface entre segments, grille
+   en filet, infobulle au survol de toute la colonne du mois. */
+function graphiqueColonnes(cible, { mois, series, mode }) {
+  if (!mois.length) { cible.innerHTML = `<p class="muet petit">Aucune donnée sur la période.</p>`; return; }
+  const L = 600, H = 230, g = 52, d = 8, h = 16, b = 28; // repère proche de la largeur affichée : textes lisibles
+  const larg = L - g - d, bande = larg / mois.length, ep = Math.min(24, bande * 0.55);
+  const haut = mois.map((_, i) => series.filter((s) => mode === "empile" || s === series[0]).reduce((a, s) => a + Math.max(0, s.valeurs[i]), 0));
+  const bas = mois.map((_, i) => (mode === "miroir" ? Math.max(0, series[1].valeurs[i]) : 0));
+  const maxH = Math.max(1, ...haut), maxB = Math.max(0, ...bas);
+  const pas = (m) => { const p = 10 ** Math.floor(Math.log10(m)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => m / k <= 4) || 10 * p; };
+  const tick = pas(Math.max(maxH, maxB));
+  const yMaxH = Math.ceil(maxH / tick) * tick, yMaxB = mode === "miroir" ? Math.ceil(maxB / tick) * tick : 0;
+  const zone = H - h - b, base = h + zone * (yMaxH / (yMaxH + yMaxB));
+  const y = (v) => base - (v / (yMaxH + yMaxB)) * zone;
+  const arrondi = (x, y0, y1, vers) => { // rectangle de y0 (base) à y1, arrondi de 4 px à l'extrémité
+    const r = Math.min(4, Math.abs(y1 - y0) / 2, ep / 2), s = vers;
+    return `M${x},${y0} V${y1 + s * r} Q${x},${y1} ${x + r},${y1} H${x + ep - r} Q${x + ep},${y1} ${x + ep},${y1 + s * r} V${y0} Z`;
+  };
+  let marques = "";
+  mois.forEach((m, i) => {
+    const x = g + i * bande + (bande - ep) / 2;
+    let cumul = 0;
+    const empilees = mode === "empile" ? series : [series[0]];
+    empilees.forEach((s, k) => {
+      const v = Math.max(0, s.valeurs[i]);
+      if (!v) return;
+      const y0 = y(cumul) - (cumul ? 2 : 0), y1 = y(cumul + v);
+      const dernier = empilees.slice(k + 1).every((t) => !Math.max(0, t.valeurs[i]));
+      marques += dernier ? `<path d="${arrondi(x, y0, y1, 1)}" fill="${s.couleur}"/>`
+        : `<rect x="${x}" y="${y1}" width="${ep}" height="${Math.max(0, y0 - y1)}" fill="${s.couleur}"/>`;
+      cumul += v;
+    });
+    if (mode === "miroir" && bas[i]) marques += `<path d="${arrondi(x, base, y(-bas[i]), -1)}" fill="${series[1].couleur}"/>`;
+  });
+  let grille = "";
+  for (let v = -yMaxB; v <= yMaxH; v += tick) {
+    grille += `<line x1="${g}" x2="${L - d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grille)" stroke-width="${v === 0 ? 1.5 : 1}"/>
+      <text class="axe" x="${g - 8}" y="${y(v) + 4}" text-anchor="end">${compact(Math.abs(v))}</text>`;
+  }
+  const etiquettes = mois.map((m, i) => (mois.length <= 14 || i % 2 === 0
+    ? `<text class="axe" x="${g + i * bande + bande / 2}" y="${H - 8}" text-anchor="middle">${moisCourt(m)}</text>` : "")).join("");
+  const cibles = mois.map((_, i) => `<rect class="cible" data-i="${i}" x="${g + i * bande}" y="${h}" width="${bande}" height="${zone}"/>`).join("");
+  cible.innerHTML = `<div class="legende">${series.map((s) => `<span><i style="background:${s.couleur}"></i>${esc(s.nom)}</span>`).join("")}</div>
+    <div class="graphe"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="${esc(series.map((s) => s.nom).join(" et "))} par mois">${grille}${marques}${etiquettes}${cibles}</svg>
+    <div class="infobulle" hidden></div></div>`;
+  const bulle = $(".infobulle", cible), graphe = $(".graphe", cible);
+  $$(".cible", cible).forEach((r) => {
+    r.addEventListener("mousemove", (ev) => {
+      const i = +r.dataset.i, box = graphe.getBoundingClientRect();
+      bulle.innerHTML = `<b>${esc(moisLong(mois[i]))}</b>${series.map((s) => `<div><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${s.couleur};margin-right:6px"></i>${esc(s.nom)}</span><b>${fmt(s.valeurs[i], 0)}</b></div>`).join("")}`;
+      bulle.hidden = false;
+      const x = ev.clientX - box.left + 14;
+      bulle.style.left = Math.min(x, box.width - bulle.offsetWidth - 4) + "px";
+      bulle.style.top = Math.max(0, ev.clientY - box.top - bulle.offsetHeight - 10) + "px";
+    });
+    r.addEventListener("mouseleave", () => { bulle.hidden = true; });
+  });
+}
+
+function graphiqueCourbes(cible, { mois, series }) {
+  if (!mois.length) { cible.innerHTML = `<p class="muet petit">Aucune donnée sur la période.</p>`; return; }
+  const L = 600, H = 230, g = 52, d = 12, h = 16, b = 28;
+  const vals = series.flatMap((s) => s.valeurs).filter((v) => v !== null);
+  const pas = (m) => { const p = 10 ** Math.floor(Math.log10(m || 1)); return [1, 2, 2.5, 5, 10].map((k) => k * p).find((k) => m / k <= 4) || 10 * p; };
+  let lo = Math.min(0, ...vals), hi = Math.max(1, ...vals);
+  const tick = pas(hi - lo);
+  lo = Math.floor(lo / tick) * tick; hi = Math.ceil(hi / tick) * tick;
+  const zone = H - h - b, x = (i) => g + (i + 0.5) * (L - g - d) / mois.length, y = (v) => h + zone - ((v - lo) / ((hi - lo) || 1)) * zone;
+  let grille = "";
+  for (let v = lo; v <= hi + 1e-9; v += tick) grille += `<line x1="${g}" x2="${L - d}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grille)" stroke-width="1"/><text class="axe" x="${g - 8}" y="${y(v) + 4}" text-anchor="end">${compact(v)}</text>`;
+  const traces = [...series].map((s, k) => ({ s, k })).reverse().map(({ s, k }) => {
+    const pts = s.valeurs.map((v, i) => (v === null ? null : [x(i), y(v)])).filter(Boolean);
+    const ep = 2 + 2.5 * k;
+    return `<polyline points="${pts.map((p) => p.join(",")).join(" ")}" fill="none" stroke="${s.couleur}" stroke-width="${ep}" stroke-linejoin="round" stroke-linecap="round"/>`
+      + pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="${4 + k}" fill="${s.couleur}" stroke="var(--surface)" stroke-width="2"/>`).join("");
+  }).join("");
+  const etiquettes = mois.map((m, i) => (mois.length <= 14 || i % 2 === 0 ? `<text class="axe" x="${x(i)}" y="${H - 8}" text-anchor="middle">${moisCourt(m)}</text>` : "")).join("");
+  const bandes = mois.map((_, i) => `<rect class="cible" data-i="${i}" x="${x(i) - (L - g - d) / mois.length / 2}" y="${h}" width="${(L - g - d) / mois.length}" height="${zone}"/>`).join("");
+  cible.innerHTML = `<div class="legende">${series.map((s) => `<span><i style="background:${s.couleur}"></i>${esc(s.nom)}</span>`).join("")}</div>
+    <div class="graphe"><svg viewBox="0 0 ${L} ${H}" role="img" aria-label="${esc(series.map((s) => s.nom).join(" et "))} en fin de mois">${grille}${traces}${etiquettes}${bandes}</svg><div class="infobulle" hidden></div></div>`;
+  const bulle = $(".infobulle", cible), graphe = $(".graphe", cible);
+  $$(".cible", cible).forEach((r) => {
+    r.addEventListener("mousemove", (ev) => {
+      const i = +r.dataset.i, box = graphe.getBoundingClientRect();
+      const [vb, vc] = series.map((s) => s.valeurs[i]);
+      bulle.innerHTML = `<b>${esc(moisLong(mois[i]))}</b>${series.map((s) => `<div><span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${s.couleur};margin-right:6px"></i>${esc(s.nom)}</span><b>${s.valeurs[i] === null ? "—" : fmt(s.valeurs[i], 0)}</b></div>`).join("")}${vb !== null && vc !== null ? `<div><span>Différence</span><b>${fmt(vb - vc, Number.isInteger(vb - vc) ? 0 : 2)}</b></div>` : ""}`;
+      bulle.hidden = false;
+      bulle.style.left = Math.min(ev.clientX - box.left + 14, box.width - bulle.offsetWidth - 4) + "px";
+      bulle.style.top = Math.max(0, ev.clientY - box.top - bulle.offsetHeight - 10) + "px";
+    });
+    r.addEventListener("mouseleave", () => { bulle.hidden = true; });
+  });
+}
+
+/* Tableau croisé : lignes × colonnes, somme des montants ou nombre d'opérations. */
+const DIMENSIONS = { mois: "Mois", compte: "Compte", categorie: "Catégorie", cote: "Côté", sens: "Sens", traitement: "Traitement", statut: "Statut" };
+function tableauCroise(lignes, { ligne, colonne, mesure }) {
+  const cles = (k) => [...new Set(lignes.map((x) => x[k] || "—"))].sort((a, b) => String(a).localeCompare(String(b), "fr"));
+  const L = cles(ligne), C = colonne ? cles(colonne) : ["Total"];
+  const cellule = {};
+  lignes.forEach((x) => {
+    const k = `${x[ligne] || "—"}|${colonne ? x[colonne] || "—" : "Total"}`;
+    cellule[k] = (cellule[k] || 0) + (mesure === "nombre" ? 1 : Number(x.montant));
+  });
+  const val = (v) => (mesure === "nombre" ? (v || 0).toLocaleString("fr-FR") : fmt(v || 0, 0));
+  const totalC = (c) => L.reduce((a, l) => a + (cellule[`${l}|${c}`] || 0), 0);
+  const totalL = (l) => C.reduce((a, c) => a + (cellule[`${l}|${c}`] || 0), 0);
+  return `<div class="tableau-cadre" style="max-height:60vh"><table class="tcd"><thead><tr><th>${DIMENSIONS[ligne]}</th>${C.map((c) => `<th class="num">${esc(ligne === "mois" || colonne !== "mois" ? c : moisCourt(c))}</th>`).join("")}${colonne ? `<th class="num">Total</th>` : ""}</tr></thead><tbody>
+    ${L.map((l) => `<tr><td>${esc(ligne === "mois" ? moisLong(l) : l)}</td>${C.map((c) => `<td class="num">${cellule[`${l}|${c}`] ? val(cellule[`${l}|${c}`]) : ""}</td>`).join("")}${colonne ? `<td class="num"><b>${val(totalL(l))}</b></td>` : ""}</tr>`).join("")}
+    <tr class="total"><td>Total</td>${C.map((c) => `<td class="num">${val(totalC(c))}</td>`).join("")}${colonne ? `<td class="num">${val(L.reduce((a, l) => a + totalL(l), 0))}</td>` : ""}</tr>
+    </tbody></table></div>`;
+}
+
+async function vueAnalyse() {
+  const F = (S.filtreAnalyse = S.filtreAnalyse || { comptes: [], annee: "", du: "", au: "", brouillons: true,
+    tcd: { ligne: "mois", colonne: "categorie", mesure: "montant", cote: "Banque" } });
+  if (F.annee) { F.du = `${F.annee}-01-01`; F.au = `${F.annee}-12-31`; }
+  const params = new URLSearchParams({ comptes: F.comptes.join(","), du: F.du, au: F.au, brouillons: F.brouillons ? "true" : "false" });
+  const a = await api("GET", "/api/analyse?" + params);
+  const ind = a.indicateurs, dev = "XAF";
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${cur === v ? "selected" : ""}>${esc(l)}</option>`;
+  const tuile = (lib, val, sous) => `<div class="carte kpi"><span class="kpi-lib">${lib}</span><span class="kpi-val">${val}</span><span class="muet petit">${sous}</span></div>`;
+  $("#vue").innerHTML = `
+    <div class="ligne espace"><div><h1>Analyse des rapprochements</h1>
+      <p class="muet">Frais bancaires, flux, suspens et qualité, sur une ou plusieurs périodes et un ou plusieurs comptes. Source : les comptes de banque tels que rapprochés.</p></div>
+      <div class="ligne"><a class="btn" id="dossier-xlsx" href="/api/analyse/dossier.xlsx?${params}">Excel (tableaux croisés)</a>
+        <button class="btn btn-principal" id="dossier-pdf" type="button">Dossier annuel PDF</button></div></div>
+    <div class="carte mt filtres-analyse">
+      <label class="petit">Année <select id="fa-annee"><option value="">Toutes</option>${a.annees.map((y) => opt(y, y, F.annee)).join("")}</select></label>
+      <label class="petit">ou du <input id="fa-du" type="date" value="${esc(F.annee ? "" : F.du)}"></label>
+      <label class="petit">au <input id="fa-au" type="date" value="${esc(F.annee ? "" : F.au)}"></label>
+      <span class="filtres">${a.comptes.map((c) => `<button class="puce ${F.comptes.includes(c.id) ? "actif" : ""}" data-fa-compte="${esc(c.id)}" type="button">${esc(c.intitule)}</button>`).join("")}</span>
+      <label class="petit"><input id="fa-brouillons" type="checkbox" ${F.brouillons ? "checked" : ""}> Inclure les rapprochements en cours</label>
+    </div>
+    ${ind.nb_brouillons ? `<div class="statut-bandeau alerte mt">${ind.nb_brouillons} rapprochement(s) non validé(s) inclus : chiffres provisoires.</div>` : ""}
+    ${a.ecartees.length ? `<p class="muet petit mt">${a.ecartees.length} rapprochement(s) couvrant les mêmes mois d'un même compte non comptés deux fois (le validé, sinon le plus récent, est retenu).</p>` : ""}
+    ${!a.periodes.length ? `<div class="vide carte mt"><div class="gros">▤</div>Aucun rapprochement sur ce périmètre.</div>` : `
+    <div class="grille g4 mt">
+      ${tuile("Charges bancaires", fmt(ind.charges_bancaires, 0), `frais ${fmt(ind.frais, 0)} · agios ${fmt(ind.agios, 0)} ${dev}`)}
+      ${tuile("Encaissements", fmt(ind.entrees, 0), `décaissements ${fmt(ind.sorties, 0)} ${dev}`)}
+      ${tuile("Suspens ouverts", `${ind.suspens_nb}`, `${fmt(ind.suspens_montant, 0)} ${dev} en fin de période`)}
+      ${tuile("À identifier (4711)", fmt(ind.a_identifier, 0), `${ind.nb_periodes} période(s) · écart max ${fmt(ind.ecart_max, 2)}`)}
+    </div>
+    <div class="grille g2 mt">
+      <div class="carte"><h2>Frais et agios bancaires par mois</h2><p class="muet petit" style="margin-top:0">Frais retenus dans des virements compris.</p><div id="g-frais"></div></div>
+      <div class="carte"><h2>Encaissements et décaissements bancaires</h2><p class="muet petit" style="margin-top:0">Entrées au-dessus de la ligne, sorties en dessous.</p><div id="g-flux"></div></div>
+    </div>
+    <div class="carte mt"><h2>Constats et recommandations</h2>
+      <div class="tableau-cadre"><table><thead><tr><th>Point</th><th>Constat</th><th>Recommandation</th></tr></thead><tbody>
+      ${(a.constats || []).map((c) => `<tr><td><span class="badge ${c.niveau === "alerte" ? "alerte" : "ok"}">${c.niveau === "alerte" ? "À traiter" : c.niveau === "ok" ? "Conforme" : "À suivre"}</span><div class="petit"><b>${esc(c.theme)}</b></div></td>
+        <td class="petit">${esc(c.constat)}</td><td class="petit muet">${esc(c.recommandation || "—")}</td></tr>`).join("")}</tbody></table></div></div>
+    <div class="grille g2 mt">
+      <div class="carte"><h2>Soldes de fin de mois</h2><p class="muet petit" style="margin-top:0">Banque et comptabilité devraient se superposer : l'espace entre les deux courbes, ce sont les opérations pas encore passées d'un côté.</p><div id="g-soldes"></div></div>
+      <div class="carte"><h2>Délais de dénouement</h2><p class="muet petit" style="margin-top:0">Jours entre l'écriture comptable et son passage en banque (négatif : la banque a précédé).</p>
+        ${Object.keys(a.delais || {}).length ? `<div class="tableau-cadre"><table><thead><tr><th>Sens</th><th class="num">Opérations</th><th class="num">Moyen</th><th class="num">Médian</th><th class="num">Extrême</th></tr></thead><tbody>
+          ${Object.entries(a.delais).map(([k, v]) => `<tr><td>${k}</td><td class="num">${v.n}</td><td class="num">${Number(v.moyenne).toLocaleString("fr-FR")} j</td><td class="num">${v.mediane} j</td><td class="num">${v.max} j</td></tr>`).join("")}</tbody></table></div>
+          ${(a.delais_anormaux || []).length ? `<p class="petit mt"><span class="badge alerte">${a.delais_anormaux.length}</span> opération(s) au-delà de 10 jours : ${a.delais_anormaux.slice(0, 3).map((x) => `${esc(x.lettrage)} ${esc(x.libelle)} (${x.jours} j)`).join(" ; ")}</p>` : `<p class="petit muet mt">Aucune opération au-delà de 10 jours.</p>`}`
+          : `<p class="muet petit">Pas d'opération rapprochée une à une sur la période.</p>`}</div>
+    </div>
+    <div class="carte mt"><h2>Concordance des mouvements : banque et comptabilité</h2>
+      <p class="muet petit" style="margin-top:0">Écart net du mois = (entrées − sorties en banque) − (entrées − sorties en comptabilité). Cliquez sur un mois : ses causes, dont la somme est exactement l'écart.</p>
+      <div class="tableau-cadre"><table><thead><tr><th>Mois</th><th class="num">Entrées banque</th><th class="num">Entrées compta</th><th class="num">Sorties banque</th><th class="num">Sorties compta</th><th class="num">Écart net</th><th>Cause principale</th></tr></thead><tbody>
+      ${(a.concordance || []).map((m, i) => `<tr data-conc="${i}" style="cursor:pointer"><td>${esc(moisLong(m.mois))}</td><td class="num">${fmt(m.banque_entrees, 0)}</td><td class="num">${fmt(m.compta_entrees, 0)}</td><td class="num">${fmt(m.banque_sorties, 0)}</td><td class="num">${fmt(m.compta_sorties, 0)}</td>
+        <td class="num ${Math.abs(m.ecart) >= 1 ? "neg" : ""}">${fmt(m.ecart, Number.isInteger(Number(m.ecart)) ? 0 : 2)}</td><td class="petit">${Math.abs(m.ecart) >= 1 && m.causes.length ? esc(m.causes[0].libelle.split(" (")[0]) : "—"}</td></tr>
+        <tr data-conc-detail="${i}" hidden><td colspan="7" style="background:var(--surface-2)">${m.causes.map((c) => `<div class="ligne espace petit" style="padding:2px 0"><span><b>${esc(c.libelle)}</b><span class="muet"> — ${esc(c.exemples.join(" ; "))}</span></span><b class="num">${fmt(c.montant, Number.isInteger(Number(c.montant)) ? 0 : 2)}</b></div>`).join("") || `<span class="muet petit">Aucun écart ce mois-ci.</span>`}</td></tr>`).join("")}
+      </tbody></table></div></div>
+    <div class="carte mt"><h2>Rapprochements</h2><div class="tableau-cadre"><table><thead><tr><th>Compte</th><th>Période</th><th>Statut</th><th class="num">Solde banque</th><th class="num">Solde comptable</th><th class="num">Écart</th><th class="num">Pointage</th><th class="num">Suspens</th><th></th></tr></thead><tbody>
+      ${a.periodes.map((x) => `<tr><td>${esc(x.compte)}</td><td>${fdate(x.debut)} → ${fdate(x.fin)}</td><td><span class="badge ${x.statut === "Validé" ? "ok" : "info"}">${x.statut}</span></td>
+        <td class="num">${fmt(x.solde_banque, 0)}</td><td class="num">${fmt(x.solde_compta, 2)}</td><td class="num ${x.statut_ecart === "ecart" ? "neg" : ""}">${fmt(x.ecart, 2)}</td>
+        <td class="num">${Number(x.taux_pointage).toLocaleString("fr-FR")} %</td><td class="num">${x.nb_suspens}</td><td><a href="#rapprochement/${esc(x.id)}">Ouvrir</a></td></tr>`).join("")}</tbody></table></div></div>
+    <div class="carte mt"><h2>Suspens ouverts en fin de période <span class="badge">${a.suspens.length}</span></h2>
+      ${a.suspens.length ? `<div class="tableau-cadre" style="max-height:40vh"><table><thead><tr><th>Compte</th><th>Côté</th><th>Date</th><th>Libellé</th><th class="num">Montant</th><th class="num">Ancienneté</th></tr></thead><tbody>
+        ${a.suspens.map((x) => `<tr><td>${esc(x.compte)}</td><td>${x.cote}</td><td>${fdate(x.date)}</td><td class="lib">${esc(x.libelle)}</td><td class="num">${fmt(x.montant, 0)}</td><td class="num">${x.anciennete ?? ""} j${x.anciennete > 60 ? ` <span class="badge alerte">ancien</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`
+        : `<p class="muet">Aucun suspens ouvert : chaque opération est rapprochée ou comptabilisée.</p>`}</div>
+    <div class="carte mt"><h2>Tableau croisé</h2>
+      <div class="filtres-analyse">
+        <label class="petit">Lignes <select id="tcd-l">${Object.entries(DIMENSIONS).map(([k, l]) => opt(k, l, F.tcd.ligne)).join("")}</select></label>
+        <label class="petit">Colonnes <select id="tcd-c"><option value="">(aucune)</option>${Object.entries(DIMENSIONS).map(([k, l]) => opt(k, l, F.tcd.colonne)).join("")}</select></label>
+        <label class="petit">Valeur <select id="tcd-m">${opt("montant", "Somme des montants", F.tcd.mesure)}${opt("nombre", "Nombre d'opérations", F.tcd.mesure)}</select></label>
+        <label class="petit">Opérations <select id="tcd-cote">${opt("Banque", "du relevé bancaire", F.tcd.cote)}${opt("Comptabilité", "du grand livre", F.tcd.cote)}${opt("", "des deux", F.tcd.cote)}</select></label>
+        <span class="muet petit">Le tableau croise les opérations elles-mêmes : les frais retenus à l'intérieur d'un virement (${fmt(ind.frais_inclus, 0)} ${dev}) sont dans le montant du virement, et comptés à part dans « Charges bancaires ». Pour aller plus loin : le classeur Excel contient toutes les opérations, prêtes pour un tableau croisé dynamique.</span>
+      </div><div id="tcd" class="mt"></div></div>`}`;
+  const relancer = () => vueAnalyse();
+  $("#fa-annee").addEventListener("change", (e) => { F.annee = e.target.value; F.du = F.au = ""; relancer(); });
+  ["du", "au"].forEach((k) => $(`#fa-${k}`).addEventListener("change", (e) => { F.annee = ""; F[k] = e.target.value; relancer(); }));
+  $("#fa-brouillons").addEventListener("change", (e) => { F.brouillons = e.target.checked; relancer(); });
+  $$("[data-fa-compte]").forEach((b) => b.addEventListener("click", () => {
+    const id = b.dataset.faCompte;
+    F.comptes = F.comptes.includes(id) ? F.comptes.filter((x) => x !== id) : [...F.comptes, id];
+    relancer();
+  }));
+  if (DEMO) $("#dossier-xlsx").addEventListener("click", (e) => { e.preventDefault(); toast("Démo : le dossier est généré par l'application installée."); });
+  $("#dossier-pdf").addEventListener("click", () => {
+    if (DEMO) return toast("Démo : le dossier est généré par l'application installée.");
+    const url = "/api/analyse/dossier.pdf?" + params;
+    modale(`<div class="ligne espace" style="margin-right:32px"><h2 id="modale-titre" style="margin:0">Dossier de rapprochement</h2>
+        <a class="btn btn-petit" href="${url}" target="_blank" rel="noopener">Ouvrir à l'extérieur</a></div>
+      <div class="apercu-cadre mt"><div class="apercu-attente"><span class="chargement"></span> Génération du PDF…</div><iframe title="Dossier de rapprochement" src="${url}"></iframe></div>`, (m) => {
+      $(".modale-boite").classList.add("large");
+      $("iframe", m).addEventListener("load", () => $(".apercu-attente", m)?.remove());
+    });
+  });
+  if (!a.periodes.length) return;
+  const st = getComputedStyle(document.documentElement);
+  const c1 = st.getPropertyValue("--serie-1").trim(), c2 = st.getPropertyValue("--serie-2").trim();
+  graphiqueColonnes($("#g-frais"), { mois: a.frais_mois.map((x) => x.mois), mode: "empile",
+    series: a.series.map((nom, k) => ({ nom, couleur: k ? c2 : c1, valeurs: a.frais_mois.map((x) => Number(x[nom])) })) });
+  graphiqueColonnes($("#g-flux"), { mois: a.flux_mois.map((x) => x.mois), mode: "miroir",
+    series: [{ nom: "Encaissements", couleur: c1, valeurs: a.flux_mois.map((x) => Number(x.entrees)) },
+             { nom: "Décaissements", couleur: c2, valeurs: a.flux_mois.map((x) => Number(x.sorties)) }] });
+  graphiqueCourbes($("#g-soldes"), { mois: (a.soldes_mois || []).map((x) => x.mois),
+    series: [{ nom: "Solde bancaire", couleur: c1, valeurs: a.soldes_mois.map((x) => (x.banque === null ? null : Number(x.banque))) },
+             { nom: "Solde comptable", couleur: c2, valeurs: a.soldes_mois.map((x) => (x.compta === null ? null : Number(x.compta))) }] });
+  $$("[data-conc]").forEach((tr) => tr.addEventListener("click", () => {
+    const d = $(`[data-conc-detail="${tr.dataset.conc}"]`);
+    d.hidden = !d.hidden;
+  }));
+  const rendreTcd = () => {
+    const ls = a.lignes.filter((x) => !F.tcd.cote || x.cote === F.tcd.cote);
+    $("#tcd").innerHTML = tableauCroise(ls, F.tcd);
+  };
+  [["tcd-l", "ligne"], ["tcd-c", "colonne"], ["tcd-m", "mesure"], ["tcd-cote", "cote"]].forEach(([id, k]) =>
+    $("#" + id).addEventListener("change", (e) => { F.tcd[k] = e.target.value; rendreTcd(); }));
+  rendreTcd();
+}
+
+/* Une fois après chaque mise à jour : ce qui change pour l'utilisateur. */
+async function afficherNouveautes() {
+  let n;
+  try { n = await api("GET", "/api/nouveautes"); } catch (_) { return; }
+  if (n.deja_vues || !n.points.length) return;
+  // Bandeau hors de la vue : il survit aux changements de page (l'analyse automatique en provoque au démarrage).
+  const b = $("#bandeau-nouveautes");
+  const vu = () => { b.hidden = true; api("POST", "/api/nouveautes/vues").catch(() => {}); };
+  b.innerHTML = `<span>✨ <b>Easy Rappro ${esc(n.version)}</b> : ${n.points.length} nouveautés.</span>
+    <button class="btn btn-petit btn-principal" id="nv-voir" type="button">Voir les nouveautés</button>
+    <button class="btn btn-petit" id="nv-fermer" type="button" aria-label="Masquer les nouveautés">✕</button>`;
+  b.hidden = false;
+  $("#nv-fermer").addEventListener("click", vu);
+  $("#nv-voir").addEventListener("click", () => modale(`<h2 id="modale-titre">Nouveautés de la version ${esc(n.version)}</h2>
+    <ul class="nouveautes">${n.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <div class="ligne mt" style="justify-content:flex-end"><button class="btn btn-principal" id="nv-ok" type="button">Compris</button></div>`, (m) => {
+    $("#nv-ok", m).addEventListener("click", () => { fermerModale(); vu(); });
+  }));
+}
+
 /* ── Démarrage ───────────────────────────────────────────────────────────── */
 (async function demarrer() {
   try {
@@ -1102,5 +1481,6 @@ function afficherMaj(m) {
   if (!DEMO) {
     setInterval(() => fetch("/api/version").catch(() => {}), 20000); // signe de vie pour le lanceur
     setTimeout(async () => { try { const m = await api("GET", "/api/mise-a-jour"); if (m.disponible) afficherMaj(m); } catch (_) { /* hors ligne */ } }, 3000);
+    afficherNouveautes();
   }
 })();
