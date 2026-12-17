@@ -332,9 +332,20 @@ Menu **Analyse**. Choisissez une **année** (ou des dates), un ou plusieurs **co
 | **Encaissements et décaissements** | Les flux du relevé, mois par mois (entrées au-dessus, sorties en dessous) |
 | **Rapprochements** | Chaque période : soldes, écart, taux de pointage, suspens ; **Ouvrir** y mène directement |
 | **Suspens ouverts** | Ce qui reste en suspens en fin de période, du plus ancien au plus récent (au-delà de 60 jours : « ancien ») |
+| **Constats et recommandations** | Ce qu'un expert-comptable retient des chiffres (charges, comptabilisation des frais, décalages de période, opérations non comptabilisées, délais, suspens) et ce qu'il recommande |
+| **Soldes de fin de mois** | Solde bancaire et solde comptable, mois par mois : les deux courbes devraient se superposer |
+| **Délais de dénouement** | Jours entre l'écriture comptable et son passage en banque, par sens ; opérations au-delà de 10 jours |
+| **Concordance des mouvements** | Mois par mois, entrées et sorties de la banque face à celles de la comptabilité. Un clic sur un mois montre ses causes, dont la somme est exactement l'écart : décalage de période, frais comptabilisés en une écriture globale, différence de montant, opération non comptabilisée, suspens, dénouement d'un suspens antérieur |
 | **Tableau croisé** | Lignes et colonnes au choix (mois, compte, catégorie, côté, sens, traitement, statut), somme ou nombre |
 
-**Dossier annuel PDF** : le document à remettre (clôture, commissaire aux comptes), avec la synthèse, les rapprochements de la période, les frais par mois (graphique et tableau), les flux et les suspens. **Excel (tableaux croisés)** : les mêmes tableaux, plus une feuille **Données** qui contient toutes les opérations sous forme de tableau Excel ; *Insertion → Tableau croisé dynamique* suffit pour vos propres analyses.
+**Dossier annuel PDF** : le document à remettre (clôture, commissaire aux comptes), à la charte Facil :
+
+- une **page de garde** avec votre entreprise et le périmètre ;
+- la **synthèse** : chiffres clés, constats et recommandations ;
+- les sections Rapprochements, Suspens, Flux (concordance et causes des écarts), Charges bancaires, Délais et opérations significatives ;
+- une **annexe** de méthode et un glossaire.
+
+Chaque figure porte un titre numéroté, une légende, un « Comment lire », sa source et un commentaire. Les sections qui ont besoin de largeur (plus de six mois de graphiques, tableaux de concordance) passent **automatiquement en paysage**, le texte reste en portrait. Le pied de page reprend **vos coordonnées** si vous les avez saisies dans Paramètres, sinon aucune ; le logo d'Easy Rappro signe le document. **Excel (tableaux croisés)** : les mêmes tableaux, plus une feuille **Données** qui contient toutes les opérations sous forme de tableau Excel ; *Insertion → Tableau croisé dynamique* suffit pour vos propres analyses.
 
 !!! note "Ce que l'analyse couvre, et ce qu'elle ne couvre pas"
     Elle porte sur les **comptes de banque tels que rapprochés**. Ce n'est pas une analyse financière de l'entreprise : ni chiffre d'affaires, ni charges par nature, ni analyse fiable par client ou fournisseur (les libellés bancaires sont souvent tronqués). Une période n'est complète que si tous ses mois ont été rapprochés dans Easy Rappro. Deux rapprochements qui couvrent les mêmes mois d'un même compte ne sont jamais comptés deux fois : le validé est retenu, sinon le plus récent.
