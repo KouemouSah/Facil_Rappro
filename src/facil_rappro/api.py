@@ -31,6 +31,8 @@ from .moteur import (
     Compte,
     Regle,
     ajouter_ligne,
+    changer_exemplaire,
+    confirmer_lignes,
     controles,
     depointer,
     etat,
@@ -38,6 +40,7 @@ from .moteur import (
     modifier_soldes,
     nouvelle_session,
     pointer_manuellement,
+    rattacher_precedent,
     reclasser,
     relancer,
     report_ouverture,
@@ -163,16 +166,22 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         for f, cote in esp.fichiers_a_traiter():
             from .importers import empreinte
 
-            h = empreinte(f)
+            try:
+                h = empreinte(f)
+                info_fichier = f.stat()
+            except OSError:
+                # Fichier supprimé ou déplacé (Explorateur) entre la liste et la lecture : on l'ignore, sans erreur.
+                continue
             rel = esp.stockage.cache_lire(h)
             cache_noms[str(f)] = h
             fichiers.append({
-                "chemin": str(f), "nom": f.name, "dossier": cote, "taille": f.stat().st_size,
-                "modifie": datetime.fromtimestamp(f.stat().st_mtime).isoformat(timespec="minutes"),
+                "chemin": str(f), "nom": f.name, "dossier": cote, "taille": info_fichier.st_size,
+                "modifie": datetime.fromtimestamp(info_fichier.st_mtime).isoformat(timespec="minutes"),
                 "lu": rel is not None,
                 "documents": [{"cote": r.cote, "compte": r.numero_compte, "debut": en_json(r.debut), "fin": en_json(r.fin),
                                "lignes": len(r.lignes), "methode": r.methode, "alertes": r.alertes,
-                               "a_verifier": sum(1 for x in r.lignes if x.alertes and not x.verifiee),
+                               "a_verifier": sum(1 for x in r.lignes if x.a_verifier),
+                               "dates_deduites": sum(1 for x in r.lignes if x.date_deduite),
                                "notes": r.notes} for r in (rel or [])],
             })
         brouillons = esp.stockage.sessions("brouillon")
@@ -412,6 +421,16 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         """Corrige une ligne mal lue (date, libellé, débit, crédit…) ou la confirme telle quelle ({})."""
         return corriger(sid, lambda s, p: modifier_ligne(s, lid, corps, p))
 
+    @app.post("/api/sessions/{sid}/exemplaire")
+    def api_exemplaire(sid: str, corps: dict = Body(...)):
+        """{cote, index} : rapprocher une autre version du document trouvée dans le même PDF."""
+        return corriger(sid, lambda s, p: changer_exemplaire(s, corps.get("cote", ""), int(corps.get("index", -1)), p))
+
+    @app.post("/api/sessions/{sid}/lignes/confirmer")
+    def api_confirmer_lignes(sid: str, corps: dict = Body(...)):
+        """Confirme en une fois les lignes vérifiées par l'utilisateur ({ids: [...]})."""
+        return corriger(sid, lambda s, p: confirmer_lignes(s, list(corps.get("ids") or [])))
+
     @app.post("/api/sessions/{sid}/lignes")
     def api_ajouter_ligne(sid: str, corps: dict = Body(...)):
         return corriger(sid, lambda s, p: ajouter_ligne(s, corps.get("cote", ""), corps, p))
@@ -572,7 +591,21 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
         donnees["produits"] = produits
         donnees["sources_archivees"] = sources
         esp.stockage.enregistrer_session(donnees, str(dossier))
-        return {"dossier": str(dossier), "produits": produits, "sources": sources}
+        chaines = chainer_suivant(s, donnees["report"])
+        return {"dossier": str(dossier), "produits": produits, "sources": sources, "chaines": chaines}
+
+    def chainer_suivant(s, report: dict) -> list[str]:
+        """Le brouillon de la période suivante du même compte, s'il existe déjà, reprend ce rapprochement."""
+        suivants = sorted((x for x in esp.stockage.sessions("brouillon")
+                           if x["compte_id"] == s.compte.id and x["debut"] and s.fin and x["debut"] > s.fin.isoformat()),
+                          key=lambda x: x["debut"])
+        if not suivants:
+            return []
+        suivant, _ = charger(suivants[0]["id"], modification=True)
+        rattacher_precedent(suivant, report, esp.stockage.parametres())
+        sauver(suivant)
+        JOURNAL.info("Rapprochement %s : précédent validé repris (%s)", suivant.id, s.id)
+        return [suivant.id]
 
     # ── Historique et fichiers produits ──
     @app.get("/api/rapprochements")
@@ -732,6 +765,19 @@ def creer_app(espace: Espace | None = None) -> FastAPI:
     @app.post("/api/mise-a-jour/installer")
     def installer_maj():
         return mises_a_jour.telecharger_et_installer()
+
+    @app.get("/api/nouveautes")
+    def api_nouveautes():
+        """Nouveautés de la version installée, et si l'utilisateur les a déjà vues."""
+        from .nouveautes import nouveautes
+
+        return {"version": __version__, "points": nouveautes(__version__),
+                "deja_vues": esp.stockage.lire("nouveautes_vues", "") == __version__}
+
+    @app.post("/api/nouveautes/vues")
+    def api_nouveautes_vues():
+        esp.stockage.ecrire("nouveautes_vues", __version__)
+        return {"ok": True}
 
     @app.post("/api/au-revoir")
     def au_revoir():

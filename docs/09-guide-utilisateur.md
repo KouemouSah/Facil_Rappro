@@ -254,7 +254,13 @@ Pour **dérapprocher** un ensemble, cliquez sur **✕** à côté de son code : 
 
 ## 9 bis. Vérifier et corriger les données lues
 
-Onglet **Données lues** : les lignes telles qu'Easy Rappro les a lues dans vos fichiers. Celles en **orange** sont à vérifier (montant ou solde corrigé par le solde courant, date rognée au scan, ligne incertaine).
+Onglet **Données lues** : les lignes telles qu'Easy Rappro les a lues dans vos fichiers. Celles en **orange** sont à vérifier : leur **montant** est incertain (montant ou solde corrigé par le solde courant, ligne incertaine).
+
+**Date déduite** (badge bleu) : la date d'opération a été rognée au scan, mais le montant est confirmé par le solde courant. Easy Rappro reprend la date de valeur ou, si le chiffre des unités du jour est lisible, reconstitue la date (« 6/08 » avec une valeur au 25/08 donne le 26/08). Ces lignes ne sont pas « à vérifier » : seule la fenêtre de pointage dépend de la date.
+
+**Vérifier vite.** Au-dessus de chaque document : le nombre de lignes à vérifier et de dates déduites, le filtre **N'afficher que les lignes à vérifier**, et **✓ Confirmer les N lignes à vérifier** pour les confirmer en une fois après les avoir comparées à la pièce. La confirmation est tracée dans le journal d'audit.
+
+**Plusieurs versions du même document.** Si le PDF contient plusieurs versions différentes du grand livre (par exemple avant et après vos écritures de régularisation), Easy Rappro rapproche la plus complète et vous laisse choisir l'autre dans la liste **Version rapprochée**. Les pointages et classements de ce côté sont alors refaits.
 
 - **p.N** affiche la page de la pièce, à l'endroit, avec la ligne concernée : comparez.
 - **✓** : la ligne est juste. Elle devient « vérifiée » et ne compte plus dans le contrôle de qualité de lecture (C3c/C4c).
@@ -289,6 +295,11 @@ Le détail des opérations regroupées figure dans la colonne **Détail**. À la
 Les onglets **Données lues** et **Journal** servent au contrôle. *Données lues* montre les lignes telles qu'elles ont été lues ; les lignes corrigées par le solde courant y sont en orange, avec la mention « à vérifier ». *Journal* retrace chaque action, datée.
 
 ## 11. Valider
+
+Avant de générer les documents, la fenêtre de validation rappelle ce qui reste à regarder : lignes lues encore « à vérifier », points à vérifier non traités (même opération avec frais, frais déjà comptabilisés, opérations non identifiées). Ces rappels n'empêchent pas de valider.
+
+**Période suivante.** Si le rapprochement de la période suivante du même compte est déjà ouvert quand vous validez celle-ci, il reprend automatiquement les soldes et les suspens validés : le résultat ne dépend pas de l'ordre dans lequel vous travaillez.
+
 
 Quand l'état vous convient, cliquez sur **✓ Valider et générer**. Vous pouvez d'abord ouvrir **👁 Aperçu PDF**.
 
@@ -325,6 +336,9 @@ Les dossiers « à traiter » ne contiennent plus que ce qui reste à faire.
 ```
 
 ## 13. Mises à jour
+
+Après chaque mise à jour, un bandeau **Nouveautés** résume ce qui change pour vous ; il disparaît quand vous l'avez lu.
+
 
 Au démarrage, si l'ordinateur est connecté, Easy Rappro vérifie s'il existe une nouvelle version. Si c'est le cas, un bandeau **⬆ Version X.Y.Z disponible** apparaît. Cliquez sur **Installer** : l'application se ferme, se met à jour et redémarre. Rien n'est installé sans votre clic.
 

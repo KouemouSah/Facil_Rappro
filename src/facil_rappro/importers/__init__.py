@@ -97,17 +97,18 @@ def journaliser_document(nom: str, r: Releve) -> None:
         annonces = (f" ; totaux imprimés{J.montant(r.total_debit_annonce)}{' /' if J.detaille() else ''}"
                     f"{J.montant(r.total_credit_annonce)} : {'conformes' if ok else 'DIFFÉRENTS'}")
     lu = lambda v: f"lu{J.montant(v)}" if v is not None else "INTROUVABLE"  # noqa: E731
-    douteuses = [ligne for ligne in r.lignes if ligne.alertes]
-    JOURNAL.info("%s → %s %s, du %s au %s, %d lignes (%d corrigée(s) ou incertaine(s)) ; solde d'ouverture %s, "
+    douteuses = [ligne for ligne in r.lignes if ligne.a_verifier]
+    deduites = sum(1 for ligne in r.lignes if ligne.date_deduite and not ligne.a_verifier)
+    JOURNAL.info("%s → %s %s, du %s au %s, %d lignes (%d à vérifier, %d date(s) déduite(s)) ; solde d'ouverture %s, "
                  "de clôture %s%s ; ouverture + mouvements = clôture : %s%s", nom,
                  "relevé" if r.cote == "banque" else "extrait comptable", J.compte(r.numero_compte),
-                 r.debut, r.fin, len(r.lignes), len(douteuses), lu(r.solde_ouverture), lu(r.solde_cloture),
+                 r.debut, r.fin, len(r.lignes), len(douteuses), deduites, lu(r.solde_ouverture), lu(r.solde_cloture),
                  f" ; débits{J.montant(debits)}, crédits{J.montant(credits)}" if J.detaille() else "",
                  coherence, annonces)
     for ligne in douteuses[:30]:
         JOURNAL.info("%s → ligne %s du %s (p.%s) : %s", nom, ligne.id, ligne.date, ligne.page,
                      J.texte("; ".join(ligne.alertes)))
     if len(douteuses) > 30:
-        JOURNAL.info("%s → … et %d autre(s) ligne(s) corrigée(s) ou incertaine(s)", nom, len(douteuses) - 30)
+        JOURNAL.info("%s → … et %d autre(s) ligne(s) à vérifier", nom, len(douteuses) - 30)
     for alerte in r.alertes:
         JOURNAL.warning("%s → %s", nom, J.texte(alerte))

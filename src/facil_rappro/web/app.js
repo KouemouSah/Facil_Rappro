@@ -527,7 +527,7 @@ function ongletSynthese() {
         <div><b>${esc(c.titre)}</b><div class="muet petit">${esc(c.message)}</div></div></div>`).join("")}</div>
     </div>
     <div class="grille g2 mt">
-      <details class="carte" ${c1 && c1.statut === "info" ? "open" : ""}><summary><b>Rapprochement précédent</b> <span class="muet petit">— active le contrôle de continuité des soldes</span></summary>
+      <details class="carte" id="details-precedent" ${c1 && c1.statut === "info" ? "open" : ""}><summary><b>Rapprochement précédent</b> <span class="muet petit">— active le contrôle de continuité des soldes</span></summary>
         <form id="f-prec" class="grille g3 mt">
           <div class="champ"><label for="p-fin">Arrêté au</label><input id="p-fin" type="date" value="${esc((prec.fin || "").slice(0, 10))}"></div>
           <div class="champ"><label for="p-b">Solde du relevé bancaire</label><input id="p-b" type="text" inputmode="decimal" value="${esc(prec.solde_banque ?? "")}" placeholder="ex. 5 250 000"></div>
@@ -545,6 +545,13 @@ function ongletSynthese() {
           <div class="champ" style="justify-content:end"><button class="btn btn-principal" type="submit">Enregistrer</button></div>
         </form></details>
     </div>`;
+  if (S.ouvrirPrecedent) { // « Voir » depuis l'écart d'ouverture : le formulaire à remplir, directement
+    S.ouvrirPrecedent = false;
+    const d = $("#details-precedent");
+    d.open = true;
+    d.scrollIntoView({ behavior: "smooth", block: "center" });
+    $("#p-fin").focus({ preventScroll: true });
+  }
   $("#f-prec").addEventListener("submit", (ev) => {
     ev.preventDefault();
     majVue(api("POST", `/api/sessions/${s.id}/precedent`, { fin: $("#p-fin").value, solde_banque: $("#p-b").value, solde_compta: $("#p-c").value }), "Rapprochement précédent enregistré");
@@ -587,7 +594,7 @@ function carteAnalyseEcart() {
       <div><b>${esc(x.titre)}</b><div class="muet petit">${esc(x.explication)}</div>
         ${(x.indices || []).map((i) => `<div class="petit">→ ${esc(i)}</div>`).join("")}
         ${x.codes ? `<div class="petit">Ensembles : ${x.codes.map((c) => `<button class="badge info" data-aller-code="${esc(c)}" type="button" style="border:0;cursor:pointer">${esc(c)}</button>`).join(" ")}</div>` : ""}</div>
-      <button class="btn btn-petit" data-aller="${x.onglet}" type="button">Voir</button></div>`).join("");
+      <button class="btn btn-petit" data-aller="${x.onglet}" data-part="${x.cle}" type="button">${x.cle === "ouverture" ? "Saisir le précédent" : "Voir"}</button></div>`).join("");
   const verifs = a.verifications.map((x, i) => `<div class="ecart-part">
       <div class="ecart-part-montant">⚑</div>
       <div><b>${esc(x.titre)}</b><div class="muet petit">${esc(x.explication)}</div></div>
@@ -653,7 +660,7 @@ function ongletEcarts() {
         <div class="tableau-cadre"><table><thead><tr>${valide ? "" : "<th></th>"}${g.liste ? "<th>Côté</th>" : ""}<th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Catégorie</th><th>Compte</th><th>Traitement</th></tr></thead><tbody>
         ${cats.map(([cat, lc]) => `${cat ? `<tr class="sous-total"><td colspan="${(valide ? 2 : 3) + (g.liste ? 1 : 0)}">${esc(cat)} · ${lc.length} ligne(s)</td><td class="num">${fmt(lc.reduce((a, l) => a + l.flux, 0))}</td><td colspan="3"></td></tr>` : ""}
           ${lc.map((l) => { const c = s.classements[l.id] || {};
-            return `<tr data-id="${l.id}" data-groupe="${g.cle}" class="${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}">
+            return `<tr data-id="${l.id}" data-groupe="${g.cle}" class="${l.a_verifier ? "alerte-ligne" : ""}">
             ${valide ? "" : `<td><input type="checkbox" data-sel="${l.id}" ${S.selEcarts.has(l.id) ? "checked" : ""} aria-label="Cocher"></td>`}
             ${g.liste ? `<td><span class="badge ${l.cote === "banque" ? "info" : ""}">${l.cote === "banque" ? "Banque" : "Compta"}</span></td>` : ""}
             <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)} <span class="muet petit">${l.id}</span></td>
@@ -698,7 +705,11 @@ function ongletEcarts() {
   let minuterie;
   const q = $("#fe-q");
   if (q) q.addEventListener("input", () => { clearTimeout(minuterie); minuterie = setTimeout(() => { F.q = q.value; rendreGroupes(); }, 150); });
-  $$("[data-aller]").forEach((b) => b.addEventListener("click", () => { S.onglet = b.dataset.aller; rendreSession(); }));
+  $$("[data-aller]").forEach((b) => b.addEventListener("click", () => {
+    S.onglet = b.dataset.aller;
+    S.ouvrirPrecedent = b.dataset.part === "ouverture";
+    rendreSession();
+  }));
   $$("[data-aller-code]").forEach((b) => b.addEventListener("click", () => { S.recherche = b.dataset.allerCode; S.onglet = "pointage"; rendreSession(); }));
   const verifs = S.vue.analyse_ecart ? S.vue.analyse_ecart.verifications : [];
   $$("[data-voir-lignes]").forEach((b) => b.addEventListener("click", () => {
@@ -794,7 +805,7 @@ function ongletPointage() {
           `<button class="puce ${f === k ? "actif" : ""}" data-filtre="${cote}:${k}" type="button">${l}</button>`).join("")}</div></div>
         <div class="tableau-cadre mt" style="max-height:58vh"><table><thead><tr><th>Date</th><th>Libellé</th><th class="num">Montant</th><th>Lettrage</th></tr></thead><tbody>
         ${visibles.map((l) => { const g = groupe[l.id]; const sugg = cote === "compta" && !g && montantsRef.has(l.flux);
-          return `<tr data-cote="${cote}" data-id="${l.id}" class="${sel.has(l.id) ? "sel" : ""} ${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}" style="${g || valide ? "" : "cursor:pointer"}${sugg ? ";outline:2px solid var(--accent);outline-offset:-2px" : ""}">
+          return `<tr data-cote="${cote}" data-id="${l.id}" class="${sel.has(l.id) ? "sel" : ""} ${l.a_verifier ? "alerte-ligne" : ""}" style="${g || valide ? "" : "cursor:pointer"}${sugg ? ";outline:2px solid var(--accent);outline-offset:-2px" : ""}">
             <td>${fdate(l.date)}</td><td class="lib" title="${esc(l.libelle + (l.piece ? " · " + l.piece : ""))}">${esc(l.libelle)}${l.piece ? `<div class="muet petit">${esc(l.piece)}</div>` : ""}</td>
             <td class="num ${l.flux < 0 ? "neg" : ""}">${fmt(l.flux)}</td>
             <td style="white-space:nowrap">${g ? `<button class="badge ${g.p.mode === "manuel" ? "info" : "ok"}" data-code="${esc(g.p.code)}" title="${esc(g.p.motif)} — cliquer pour voir l'ensemble" type="button" style="border:0;cursor:pointer">${esc(g.p.code)}</button>${valide ? "" : ` <button class="btn btn-petit" data-depointer="${esc(g.p.code)}" type="button" title="Dépointer l'ensemble ${esc(g.p.code)}">✕</button>`}` : ""}</td></tr>`; }).join("")
@@ -889,6 +900,18 @@ function ongletEcritures() {
     <tr class="total"><td colspan="4">Total</td><td class="num">${fmt(td)}</td><td class="num">${fmt(tc)}</td><td></td></tr></tbody></table></div>`;
 }
 
+/* Barre de vérification d'un document : compte des lignes à vérifier, filtre, confirmation en lot. */
+function barreVerification(r, cote, valide) {
+  const n = r.lignes.filter((l) => l.a_verifier).length;
+  const deduites = r.lignes.filter((l) => l.date_deduite && !l.a_verifier).length;
+  if (!n && !deduites) return "";
+  return `<div class="ligne mt" style="gap:10px;flex-wrap:wrap">
+    ${n ? `<span class="badge alerte">${n} ligne(s) à vérifier</span>` : `<span class="badge ok">Aucune ligne à vérifier</span>`}
+    ${deduites ? `<span class="badge info" title="Date d'opération rognée au scan : déduite de la date de valeur. Le montant est confirmé par le solde.">${deduites} date(s) déduite(s)</span>` : ""}
+    ${n ? `<label class="petit"><input type="checkbox" data-seul-a-verifier ${S.seulementAVerifier ? "checked" : ""}> N'afficher que les lignes à vérifier</label>` : ""}
+    ${n && !valide ? `<button class="btn btn-petit" data-confirmer-tout="${cote}" type="button">✓ Confirmer les ${n} lignes à vérifier</button>` : ""}</div>`;
+}
+
 function ongletSources() {
   const s = S.vue.session;
   const valide = s.statut === "valide";
@@ -897,19 +920,37 @@ function ongletSources() {
       ${valide ? "" : `<button class="btn btn-petit" data-soldes="${cote}" type="button">Corriger les soldes</button> <button class="btn btn-petit" data-ajouter="${cote}" type="button">+ Ajouter une ligne</button>`}</span></div>
     ${r.alertes.map((a) => `<div class="badge alerte mt">${esc(a)}</div>`).join(" ")}
     ${(r.notes || []).length ? `<details class="mt petit"><summary class="muet">Lecture page par page (${r.notes.length})</summary><ul>${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}
+    ${(r.exemplaires || []).length > 1 ? `<div class="ligne mt" style="gap:8px;flex-wrap:wrap"><span class="petit"><b>Version rapprochée</b> (le fichier contient ${r.exemplaires.length} versions différentes de ce document) :</span>
+      <select data-exemplaire="${cote}" ${valide ? "disabled" : ""}>${r.exemplaires.map((x, i) => `<option value="${i}" ${i === r.exemplaire_retenu ? "selected" : ""}>p.${x.pages.join(", p.")} — ${x.lignes.length} lignes, jusqu'au ${fdate(x.lignes[x.lignes.length - 1]?.date)}, mouvements ${fmt(x.lignes.reduce((a, l) => a + Number(l.flux || 0), 0))}${i === r.exemplaire_retenu ? " (rapprochée)" : ""}</option>`).join("")}</select></div>` : ""}
+    ${barreVerification(r, cote, valide)}
     <div class="tableau-cadre mt" style="max-height:50vh"><table><thead><tr><th>Réf.</th><th>Date</th><th>Valeur</th><th>Libellé</th><th>Pièce / réf.</th><th class="num">Débit</th><th class="num">Crédit</th><th class="num">Solde</th><th>Lecture</th><th></th></tr></thead><tbody>
-    ${r.lignes.map((l) => `<tr class="${l.alertes.length && !l.verifiee ? "alerte-ligne" : ""}"><td class="muet">${l.id}</td><td>${fdate(l.date)}</td><td>${fdate(l.date_valeur)}</td>
+    ${r.lignes.filter((l) => !S.seulementAVerifier || l.a_verifier || !r.lignes.some((x) => x.a_verifier)).map((l) => `<tr class="${l.a_verifier ? "alerte-ligne" : ""}"><td class="muet">${l.id}</td><td>${fdate(l.date)}</td><td>${fdate(l.date_valeur)}</td>
       <td class="lib" title="${esc(l.libelle)}">${esc(l.libelle)}</td><td class="petit">${esc([l.piece, l.reference].filter(Boolean).join(" · "))}</td>
       <td class="num">${l.debit ? fmt(l.debit) : ""}</td><td class="num">${l.credit ? fmt(l.credit) : ""}</td><td class="num">${fmt(l.solde)}</td>
-      <td class="petit">${l.verifiee ? `<span class="badge ok" title="${esc(l.alertes.join("; "))}">vérifiée</span>` : l.alertes.length ? `<span class="badge alerte" title="${esc(l.alertes.join("; "))}">à vérifier</span>` : `<span class="badge ok">${Math.round(l.confiance * 100)} %</span>`}</td>
+      <td class="petit">${l.verifiee ? `<span class="badge ok" title="${esc(l.alertes.join("; "))}">vérifiée</span>`
+        : l.a_verifier ? `<span class="badge alerte" title="${esc(l.alertes.join("; "))}">à vérifier</span>`
+        : l.date_deduite ? `<span class="badge info" title="${esc(l.alertes.join("; "))} — montant confirmé par le solde">date déduite</span>`
+        : `<span class="badge ok">${Math.round(l.confiance * 100)} %</span>`}</td>
       <td style="white-space:nowrap">${l.page && /\.pdf$/i.test(r.fichier) ? `<button class="btn btn-petit" data-page="${cote}:${l.page}:${l.id}" type="button" title="Voir la page ${l.page} de la pièce">p.${l.page}</button>` : ""}
-        ${valide || l.id.startsWith("R") ? "" : `${l.alertes.length && !l.verifiee ? `<button class="btn btn-petit" data-confirmer="${l.id}" type="button" title="La ligne est juste : la marquer vérifiée">✓</button>` : ""}<button class="btn btn-petit" data-modifier="${cote}:${l.id}" type="button" title="Corriger la ligne">✎</button><button class="btn btn-petit btn-danger" data-supprimer="${l.id}" type="button" title="Supprimer la ligne (lue par erreur)">✕</button>`}</td></tr>`).join("")}
+        ${valide || l.id.startsWith("R") ? "" : `${l.a_verifier ? `<button class="btn btn-petit" data-confirmer="${l.id}" type="button" title="La ligne est juste : la marquer vérifiée">✓</button>` : ""}<button class="btn btn-petit" data-modifier="${cote}:${l.id}" type="button" title="Corriger la ligne">✎</button><button class="btn btn-petit btn-danger" data-supprimer="${l.id}" type="button" title="Supprimer la ligne (lue par erreur)">✕</button>`}</td></tr>`).join("")}
     </tbody></table></div></div>`;
   $("#onglet").innerHTML = `<p class="muet">Données telles que lues dans vos fichiers, après contrôle par la continuité du solde. Les lignes à vérifier sont en orange : comparez avec la page (bouton p.N), puis confirmez (✓) ou corrigez (✎). Chaque correction est tracée dans le journal d'audit et relance le pointage.</p>` +
     table(s.banque, "Relevé bancaire", "banque") + table(s.compta, "Extrait comptable", "compta");
   const doc = (cote) => (cote === "banque" ? s.banque : s.compta);
   $$("[data-page]").forEach((b) => b.addEventListener("click", () => { const [cote, page, id] = b.dataset.page.split(":"); voirPage(cote, +page, id); }));
   $$("[data-confirmer]").forEach((b) => b.addEventListener("click", () => majVue(api("PUT", `/api/sessions/${S.sid}/lignes/${b.dataset.confirmer}`, {}), "Ligne vérifiée")));
+  $$("[data-exemplaire]").forEach((sel) => sel.addEventListener("change", async () => {
+    const cote = sel.dataset.exemplaire, r = doc(cote), i = +sel.value;
+    const oui = await confirmer({ titre: "Changer de version", message: `Rapprocher la version p.${r.exemplaires[i].pages.join(", p.")} (${r.exemplaires[i].lignes.length} lignes) au lieu de p.${r.exemplaires[r.exemplaire_retenu].pages.join(", p.")}. Les pointages et classements de ce côté seront refaits ; le changement est tracé dans le journal d'audit.`, ok: "Changer de version", danger: true });
+    if (!oui) { sel.value = r.exemplaire_retenu; return; }
+    majVue(api("POST", `/api/sessions/${S.sid}/exemplaire`, { cote, index: i }), "Version changée : rapprochement refait");
+  }));
+  $$("[data-seul-a-verifier]").forEach((c) => c.addEventListener("change", () => { S.seulementAVerifier = c.checked; ongletSources(); }));
+  $$("[data-confirmer-tout]").forEach((b) => b.addEventListener("click", async () => {
+    const ids = doc(b.dataset.confirmerTout).lignes.filter((l) => l.a_verifier).map((l) => l.id);
+    if (!await confirmer({ titre: `Confirmer ${ids.length} ligne(s)`, message: "Vous attestez avoir comparé ces lignes à la pièce (bouton p.N) : leurs montants et dates sont justes. La confirmation est tracée dans le journal d'audit.", ok: "Confirmer" })) return;
+    majVue(api("POST", `/api/sessions/${S.sid}/lignes/confirmer`, { ids }), `${ids.length} ligne(s) confirmée(s)`);
+  }));
   $$("[data-supprimer]").forEach((b) => b.addEventListener("click", () => {
     confirmer({ titre: `Supprimer la ligne ${b.dataset.supprimer}`, message: "À réserver aux lignes lues par erreur (pied de page, ligne d'un état déjà établi). La suppression et les valeurs de la ligne sont tracées dans le journal d'audit.", ok: "Supprimer", danger: true })
       .then((oui) => { if (oui) majVue(api("DELETE", `/api/sessions/${S.sid}/lignes/${b.dataset.supprimer}`), "Ligne supprimée"); });
@@ -988,6 +1029,14 @@ function dialogueValidation() {
   modale(`<h2 id="modale-titre">Valider le rapprochement</h2>
     <p class="muet">Easy Rappro va générer l'état de rapprochement (PDF), le classeur de travail (Excel) et le fichier d'écritures (CSV), puis ranger les pièces sources dans le dossier des rapprochements traités.</p>
     ${erreurs.length ? `<div class="statut-bandeau erreur">${erreurs.length} contrôle(s) en anomalie : ${erreurs.map((c) => esc(c.titre)).join(", ")}.</div>` : ""}
+    ${(() => { // ce qui reste à regarder avant de signer : n'empêche pas de valider, mais doit se voir
+      const aVerifier = [...v.session.banque.lignes, ...v.session.compta.lignes].filter((l) => l.a_verifier).length;
+      const points = (v.analyse_ecart?.verifications || []).filter((x) => x.type !== "info");
+      if (!aVerifier && !points.length) return "";
+      return `<div class="statut-bandeau alerte mt" style="display:block"><b>Avant de valider :</b><ul style="margin:6px 0 0">
+        ${aVerifier ? `<li>${aVerifier} ligne(s) lue(s) encore « à vérifier » (onglet Données lues).</li>` : ""}
+        ${points.map((x) => `<li>${esc(x.titre)}</li>`).join("")}</ul></div>`;
+    })()}
     <div class="grille mt">
       <div class="champ"><label for="v-user">Validé par</label><input id="v-user" type="text" value="${esc(v.entreprise.utilisateur || "")}" placeholder="Nom et fonction"></div>
       <div class="champ"><label for="v-note">Commentaire (facultatif)</label><textarea id="v-note">${esc(v.session.note || "")}</textarea></div>
@@ -1163,6 +1212,26 @@ function afficherMaj(m) {
   });
 }
 
+/* Une fois après chaque mise à jour : ce qui change pour l'utilisateur. */
+async function afficherNouveautes() {
+  let n;
+  try { n = await api("GET", "/api/nouveautes"); } catch (_) { return; }
+  if (n.deja_vues || !n.points.length) return;
+  // Bandeau hors de la vue : il survit aux changements de page (l'analyse automatique en provoque au démarrage).
+  const b = $("#bandeau-nouveautes");
+  const vu = () => { b.hidden = true; api("POST", "/api/nouveautes/vues").catch(() => {}); };
+  b.innerHTML = `<span>✨ <b>Easy Rappro ${esc(n.version)}</b> : ${n.points.length} nouveautés.</span>
+    <button class="btn btn-petit btn-principal" id="nv-voir" type="button">Voir les nouveautés</button>
+    <button class="btn btn-petit" id="nv-fermer" type="button" aria-label="Masquer les nouveautés">✕</button>`;
+  b.hidden = false;
+  $("#nv-fermer").addEventListener("click", vu);
+  $("#nv-voir").addEventListener("click", () => modale(`<h2 id="modale-titre">Nouveautés de la version ${esc(n.version)}</h2>
+    <ul class="nouveautes">${n.points.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    <div class="ligne mt" style="justify-content:flex-end"><button class="btn btn-principal" id="nv-ok" type="button">Compris</button></div>`, (m) => {
+    $("#nv-ok", m).addEventListener("click", () => { fermerModale(); vu(); });
+  }));
+}
+
 /* ── Démarrage ───────────────────────────────────────────────────────────── */
 (async function demarrer() {
   try {
@@ -1173,5 +1242,6 @@ function afficherMaj(m) {
   if (!DEMO) {
     setInterval(() => fetch("/api/version").catch(() => {}), 20000); // signe de vie pour le lanceur
     setTimeout(async () => { try { const m = await api("GET", "/api/mise-a-jour"); if (m.disponible) afficherMaj(m); } catch (_) { /* hors ligne */ } }, 3000);
+    afficherNouveautes();
   }
 })();

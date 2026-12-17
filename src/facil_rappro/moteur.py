@@ -271,14 +271,7 @@ def nouvelle_session(compte: Compte, banque: Releve, compta: Releve, p: Parametr
     debut = banque.debut or compta.debut
     fin = banque.fin or compta.fin
     s = Session(_id(), compte, banque, compta, debut, fin, precedent, version=__version__)
-    if precedent:
-        for cote, cle in (("banque", "suspens_banque"), ("compta", "suspens_compta")):
-            cible = banque if cote == "banque" else compta
-            for i, brut in enumerate(precedent.get(cle, []), start=1):
-                ligne = ligne_depuis_json(brut)
-                ligne.id = f"R{'B' if cote == 'banque' else 'C'}{i}"
-                ligne.alertes = [*ligne.alertes, "reporté de la période précédente"]
-                cible.lignes.insert(i - 1, ligne)
+    _inserer_reports(s)
     report_ouverture(s, p)
     s.pointages = pointer(banque.lignes, compta.lignes, p)
     classer(s, p)
@@ -319,6 +312,32 @@ def lettrer(s: Session, anciens: list | None = None) -> None:
             pt.code = code_lettrage(s.lettrage_suivant)
             s.lettrage_suivant += 1
         pris.add(pt.code)
+
+
+def _inserer_reports(s: Session) -> None:
+    """Suspens du rapprochement précédent, repris en tête des deux documents (identifiants RB1…, RC1…)."""
+    for cote, cle in (("banque", "suspens_banque"), ("compta", "suspens_compta")):
+        cible = s.banque if cote == "banque" else s.compta
+        for i, brut in enumerate((s.precedent or {}).get(cle, []), start=1):
+            ligne = ligne_depuis_json(brut)
+            ligne.id = f"R{'B' if cote == 'banque' else 'C'}{i}"
+            ligne.alertes = [*ligne.alertes, "reporté de la période précédente"]
+            cible.lignes.insert(i - 1, ligne)
+
+
+def rattacher_precedent(s: Session, precedent: dict, p: Parametres) -> None:
+    """La période précédente vient d'être validée alors que ce brouillon existait déjà : il reprend ses soldes et
+    ses suspens, comme s'il avait été créé après. Sans cela, le résultat dépendrait de l'ordre de travail."""
+    for doc in (s.banque, s.compta):
+        doc.lignes = [ligne for ligne in doc.lignes if not ligne.id.startswith("R")]
+    ids = set(s.index())
+    s.pointages = [pt for pt in s.pointages if set(pt.banque + pt.compta) <= ids]
+    s.precedent = precedent
+    _inserer_reports(s)
+    report_ouverture(s, p)
+    relancer(s, p)
+    s.trace("rapprochement précédent validé repris", fin=str(precedent.get("fin", "")),
+            suspens=len(precedent.get("suspens_banque", [])) + len(precedent.get("suspens_compta", [])))
 
 
 LIGNE_OUVERTURE = "RC0"
@@ -781,13 +800,16 @@ def controles(s: Session, p: Parametres) -> list[dict]:
             ajoute(code + "b", f"Totaux du {nom}", "ok" if ok else "erreur",
                    f"Débits {f(td)} / crédits {f(tc)} " + ("conformes aux totaux imprimés." if ok else
                    f"différents des totaux imprimés ({f(rel.total_debit_annonce)} / {f(rel.total_credit_annonce)})."))
-        corrigees = [ligne for ligne in propres if ligne.alertes and not ligne.verifiee]
+        corrigees = [ligne for ligne in propres if ligne.a_verifier]
         if corrigees:
             ajoute(code + "c", f"Qualité de lecture du {nom}", "alerte",
                    f"{len(corrigees)} ligne(s) corrigée(s) ou incertaine(s) : à vérifier (repérées en orange).")
         elif rel.methode == "pdf-ocr":
+            deduites = sum(1 for ligne in propres if ligne.date_deduite)
             ajoute(code + "c", f"Qualité de lecture du {nom}", "ok",
-                   "Document scanné lu par OCR ; chaque ligne est confirmée par le solde courant.")
+                   "Document scanné lu par OCR ; chaque ligne est confirmée par le solde courant."
+                   + (f" {deduites} date(s) d'opération rognée(s) au scan ont été déduites (montants confirmés)."
+                      if deduites else ""))
 
     # C5 : même compte des deux côtés.
     nb_b = re.sub(r"\D", "", s.banque.numero_compte or "")
@@ -1022,6 +1044,51 @@ def modifier_ligne(s: Session, lid: str, champs: dict, p: Parametres) -> Ligne:
     return ligne
 
 
+def changer_exemplaire(s: Session, cote: str, index: int, p: Parametres) -> None:
+    """Le PDF contenait plusieurs versions du document (grand livre avant / après régularisation) : l'utilisateur
+    choisit celle à rapprocher. Les lignes de ce côté changent : leurs pointages et classements sont refaits."""
+    from .importers.disposition import reparer_par_solde
+
+    doc = _document(s, cote)
+    if not 0 <= index < len(doc.exemplaires):
+        raise ValueError("Exemplaire inconnu.")
+    if index == doc.exemplaire_retenu:
+        return
+    v = doc.exemplaires[index]
+    dec = lambda x: Decimal(str(x)) if x is not None else None  # noqa: E731
+    reportes = [ligne for ligne in doc.lignes if ligne.id.startswith("R")]
+    anciens_ids = {ligne.id for ligne in doc.lignes if not ligne.id.startswith("R")}
+    doc.lignes = reportes + [ligne_depuis_json(x) for x in v["lignes"]]
+    doc.pages = list(v["pages"])
+    doc.solde_ouverture, doc.solde_cloture = dec(v.get("ouverture")), dec(v.get("cloture"))
+    doc.total_debit_annonce, doc.total_credit_annonce = dec(v.get("total_debit")), dec(v.get("total_credit"))
+    avant = doc.exemplaires[doc.exemplaire_retenu]["pages"]
+    doc.exemplaire_retenu = index
+    temp = Releve(cote=doc.cote, fichier=doc.fichier, lignes=[x for x in doc.lignes if not x.id.startswith("R")],
+                  solde_ouverture=doc.solde_ouverture, solde_cloture=doc.solde_cloture)
+    reparer_par_solde(temp)
+    # Solde non imprimé (grand livre) : la réparation le recalcule sur la copie de travail ; on le reporte.
+    doc.solde_ouverture, doc.solde_cloture = temp.solde_ouverture, temp.solde_cloture
+    s.pointages = [pt for pt in s.pointages if not (set(pt.banque + pt.compta) & anciens_ids)]
+    for lid in anciens_ids:
+        s.classements.pop(lid, None)
+    report_ouverture(s, p)
+    relancer(s, p)
+    s.trace("exemplaire changé", cote=cote, avant=f"p.{', p.'.join(map(str, avant))}",
+            apres=f"p.{', p.'.join(map(str, v['pages']))}")
+
+
+def confirmer_lignes(s: Session, ids: list[str]) -> int:
+    """Confirmation en lot : l'utilisateur atteste avoir comparé ces lignes à la pièce. Une seule trace."""
+    idx = s.index()
+    faites = [lid for lid in ids if lid in idx and not idx[lid].verifiee]
+    for lid in faites:
+        idx[lid].verifiee = True
+    if faites:
+        s.trace("lignes confirmées", lignes=faites)
+    return len(faites)
+
+
 def ajouter_ligne(s: Session, cote: str, champs: dict, p: Parametres) -> Ligne:
     """Ligne oubliée par la lecture (illisible, page manquante)."""
     doc = _document(s, cote)
@@ -1109,6 +1176,7 @@ def releve_depuis_json(d: dict) -> Releve:
         total_credit_annonce=dec(d.get("total_credit_annonce")), alertes=list(d.get("alertes", [])),
         empreinte=d.get("empreinte", ""), methode=d.get("methode", ""), pages=list(d.get("pages", [])),
         notes=list(d.get("notes", [])), rotations={str(k): int(v) for k, v in (d.get("rotations") or {}).items()},
+        exemplaires=list(d.get("exemplaires", [])), exemplaire_retenu=int(d.get("exemplaire_retenu", 0)),
     )
 
 
