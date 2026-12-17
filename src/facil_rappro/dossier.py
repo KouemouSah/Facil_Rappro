@@ -454,13 +454,10 @@ def generer(a: dict, entreprise: dict, chemin: Path, ressources: Path, du: date 
 
     def section(sens: str, nom: str) -> list:
         """Nouvelle section : changement d'orientation (et donc de page) seulement si nécessaire."""
-        out = [rubrique(nom)]
         if sens != orientation[0]:
-            out = [NextPageTemplate(sens), PageBreak(), rubrique(nom)]
             orientation[0] = sens
-        else:
-            out = [CondPageBreak(90 * mm), rubrique(nom), Spacer(1, 6)]
-        return out
+            return [NextPageTemplate(sens), PageBreak(), rubrique(nom)]
+        return [CondPageBreak(90 * mm), rubrique(nom), Spacer(1, 6)]
 
     def largeur() -> float:
         return LL if orientation[0] == "paysage" else LP
@@ -653,33 +650,33 @@ def generer(a: dict, entreprise: dict, chemin: Path, ressources: Path, du: date 
     el += section("portrait", "Annexe · Méthode")
     el += titre_section("", "Annexe", "Méthode,", "périmètre et glossaire")
     for titre, texte in (
-        ("Source des données.", "Relevés bancaires et extraits du compte de banque (classe 52) déposés dans Easy "
+        ("Source des données.", ("Relevés bancaires et extraits du compte de banque (classe 52) déposés dans Easy "
          "Rappro, lus puis contrôlés par la continuité des soldes ; pointages, classements et écritures validés par "
-         "l'utilisateur."),
-        ("Convention de signe.", "Encaissement : entrée d'argent sur le compte bancaire (crédit du relevé, débit du "
-         "compte 52) ; décaissement : sortie."),
-        ("Périodes en double.", "Deux rapprochements qui couvrent les mêmes mois d'un même compte ne sont comptés "
-         "qu'une fois : le validé, sinon le plus récent."),
-        ("Frais retenus dans un virement.", "Quand la banque débite un virement d'un montant supérieur à l'écriture "
+         "l'utilisateur.")),
+        ("Convention de signe.", ("Encaissement : entrée d'argent sur le compte bancaire (crédit du relevé, débit du "
+         "compte 52) ; décaissement : sortie.")),
+        ("Périodes en double.", ("Deux rapprochements qui couvrent les mêmes mois d'un même compte ne sont comptés "
+         "qu'une fois : le validé, sinon le plus récent.")),
+        ("Frais retenus dans un virement.", ("Quand la banque débite un virement d'un montant supérieur à l'écriture "
          "comptable, la différence est une charge bancaire : elle est comptée dans les frais, pas une seconde fois "
-         "dans les décaissements."),
-        ("Limites.", "Pas d'analyse par tiers (les libellés bancaires sont tronqués), ni de rentabilité ou de "
+         "dans les décaissements.")),
+        ("Limites.", ("Pas d'analyse par tiers (les libellés bancaires sont tronqués), ni de rentabilité ou de "
          "charges par nature (il faudrait la comptabilité complète). Une période n'est complète que si tous ses mois "
-         "ont été rapprochés."),
+         "ont été rapprochés.")),
     ):
         el += [P(f"<b>{_t(titre)}</b> {_t(texte)}", corps_j), Spacer(1, 4)]
     el += [P("Glossaire", h2), tableau(["Terme", "Définition"], [
-        ["Rapprochement bancaire", "Comparaison du relevé de la banque et du compte de banque de la comptabilité, "
-                                   "pour expliquer chaque différence à une date donnée."],
-        ["Suspens", "Opération présente d'un seul côté à la date de clôture (chèque émis non encaissé, frais non "
-                    "encore comptabilisés) ; elle doit se dénouer sur la période suivante."],
+        ["Rapprochement bancaire", ("Comparaison du relevé de la banque et du compte de banque de la comptabilité, "
+                                   "pour expliquer chaque différence à une date donnée.")],
+        ["Suspens", ("Opération présente d'un seul côté à la date de clôture (chèque émis non encaissé, frais non "
+                    "encore comptabilisés) ; elle doit se dénouer sur la période suivante.")],
         ["Lettrage", "Code (AA, AB…) commun aux opérations bancaires et comptables rapprochées ensemble."],
-        ["Décalage de période", "Opération comptabilisée un autre mois que son passage en banque : le total est juste, "
-                                "mais les situations intermédiaires sont faussées."],
+        ["Décalage de période", ("Opération comptabilisée un autre mois que son passage en banque : le total est juste, "
+                                "mais les situations intermédiaires sont faussées.")],
         ["Délai de dénouement", "Nombre de jours entre l'écriture comptable et le passage en banque."],
         ["Agios", "Intérêts et commissions facturés par la banque quand le compte est débiteur."],
-        ["Écart d'arrondi", "Différence de centimes due à une comptabilité tenue avec des décimales dans une devise "
-                            "qui n'en a pas (XAF)."],
+        ["Écart d'arrondi", ("Différence de centimes due à une comptabilité tenue avec des décimales dans une devise "
+                            "qui n'en a pas (XAF).")],
     ], [45 * mm, LP - 45 * mm])]
 
     doc.build(el, canvasmaker=Canevas)
