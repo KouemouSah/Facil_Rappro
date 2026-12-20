@@ -74,7 +74,7 @@ jobs:
       - name: Tests de bout en bout (Playwright)
         if: runner.os == 'Linux'
         run: pytest tests/e2e --browser chromium
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always() && runner.os == 'Linux'
         with: {name: couverture, path: coverage.xml, if-no-files-found: ignore, retention-days: 7}
   documentation:
